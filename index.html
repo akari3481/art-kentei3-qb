@@ -38,34 +38,53 @@
 
     <!-- タブ1：演習メニュー -->
     <div id="practiceTabContent">
-      <div class="card">
-        <div class="stat-title">
-          <span>全体の演習状況</span>
-          <span id="overallRate">0% 完了</span>
-        </div>
-        <div id="overallBar" class="progress-bar"></div>
-        <div id="overallLegend" class="legend"></div>
+      <!-- キーワード検索ボックス -->
+      <div class="search-box">
+        <input type="search" id="searchInput" class="search-input" placeholder="画家名・作品名・用語で検索（スペース区切り可）">
+        <button type="button" id="clearSearchBtn" class="search-clear hidden" aria-label="検索をクリア">×</button>
+      </div>
 
-        <div class="quick-grid">
-          <button class="quick-btn" id="startUnseenBtn">未演習を解く<small id="cntUnseen">0問</small></button>
-          <button class="quick-btn" id="startReviewBtn">△・×を復習<small id="cntReview">0問</small></button>
-          <button class="quick-btn" id="startRandomBtn">ランダム演習<small id="cntRandom">最大20問</small></button>
+      <!-- 検索結果エリア（検索入力時のみ表示） -->
+      <div id="searchResultsArea" class="hidden">
+        <div class="card" style="padding:12px 14px;">
+          <div class="search-res-header">
+            <span id="searchCountText" style="font-size:13px;font-weight:700;">検索結果：0件</span>
+            <button type="button" id="startSearchQuizBtn" class="hdr-btn" style="background:var(--primary);padding:6px 12px;">ヒット問題を演習</button>
+          </div>
+          <div id="searchResultList"></div>
         </div>
       </div>
 
-      <div class="section-heading">分野別演習（美術検定 出題範囲）</div>
-      <div id="categoryList"></div>
+      <!-- 通常の演習メニュー -->
+      <div id="normalPracticeArea">
+        <div class="card">
+          <div class="stat-title">
+            <span>全体の演習状況</span>
+            <span id="overallRate">0% 完了</span>
+          </div>
+          <div id="overallBar" class="progress-bar"></div>
+          <div id="overallLegend" class="legend"></div>
 
-      <div class="card" style="font-size:12px;color:var(--muted);">
-        問題解説および参照概要は、<strong>ウィキペディア日本語版</strong>（<a href="https://creativecommons.org/licenses/by-sa/4.0/deed.ja" target="_blank" rel="noopener noreferrer">CC BY-SA 4.0</a>）を出典としています。
-        <div class="backup-row">
-          <button id="exportBtn" class="sub-action">学習履歴をコピー（バックアップ）</button>
-          <button id="importBtn" class="sub-action">履歴を貼り付けて復元</button>
+          <div class="quick-grid">
+            <button class="quick-btn" id="startUnseenBtn">未演習を解く<small id="cntUnseen">0問</small></button>
+            <button class="quick-btn" id="startReviewBtn">△・×を復習<small id="cntReview">0問</small></button>
+            <button class="quick-btn" id="startRandomBtn">ランダム演習<small id="cntRandom">最大20問</small></button>
+          </div>
         </div>
-        <button id="resetProgressBtn" class="reset-link">学習履歴をすべてリセット</button>
+
+        <div class="section-heading">分野別演習（美術検定 出題範囲）</div>
+        <div id="categoryList"></div>
+
+        <div class="card" style="font-size:12px;color:var(--muted);">
+          問題解説および参照概要は、<strong>ウィキペディア日本語版</strong>（<a href="https://creativecommons.org/licenses/by-sa/4.0/deed.ja" target="_blank" rel="noopener noreferrer">CC BY-SA 4.0</a>）を出典としています。
+          <div class="backup-row">
+            <button id="exportBtn" class="sub-action">学習履歴をコピー（バックアップ）</button>
+            <button id="importBtn" class="sub-action">履歴を貼り付けて復元</button>
+          </div>
+          <button id="resetProgressBtn" class="reset-link">学習履歴をすべてリセット</button>
+        </div>
       </div>
     </div>
-
     <!-- タブ2：学習記録（6角形レーダーチャート） -->
     <div id="statsTabContent" class="hidden">
       <div class="card">
