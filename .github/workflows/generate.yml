@@ -1,0 +1,42 @@
+name: Generate Quiz Data
+
+on:
+  workflow_dispatch:
+    inputs:
+      batch_size:
+        description: '1回で追加する問題数（目安: 30〜60）'
+        required: true
+        default: '30'
+
+permissions:
+  contents: write
+
+jobs:
+  build-quiz:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: pip install -q google-genai requests pydantic
+
+      - name: Generate questions from Wikipedia
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          BATCH_SIZE: ${{ github.event.inputs.batch_size }}
+        run: python scripts/generate_quiz.py
+
+      - name: Commit and push updated JSON
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git pull --rebase
+          git add data/*.json
+          git diff --staged --quiet || git commit -m "Add generated quiz questions"
+          git push
