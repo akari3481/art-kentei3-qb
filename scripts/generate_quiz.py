@@ -23,8 +23,8 @@ CATEGORY_META = {
 
 SEED_TOPICS = {
     "western": [
-        "モナ・リザ", "最後の晩餐", "ヴィーナスの誕生", "アテネの学堂", "ダビデ像", "ひまわり", "星月夜", "睡蓮", "印象・日の出", "ゲルニカ",
-        "民衆を導く自由の女神", "落穂拾い", "真珠の耳飾りの少女", "夜警", "ラス・メニーナス", "叫び", "接吻", "ミロのヴィーナス", "裸のマハ", "貢の銭",
+        "モナ・リザ", "最後の晩餐", "ヴィーナスの誕生", "アテネの学堂", "ダビデ像", "ひまわり", "星月夜", "睡蓮", "印象・日の出", "民衆を導く自由の女神",
+        "落穂拾い", "真珠の耳飾りの少女", "夜警", "ラス・メニーナス", "叫び", "接吻", "ミロのヴィーナス", "裸のマハ", "貢の銭", "ゲルニカ",
         "ルネサンス", "マニエリスム", "バロック", "ロココ", "新古典主義", "ロマン主義", "写実主義", "印象派", "ポスト印象派", "フォーヴィスム",
         "キュビスム", "未来派", "ダダイスム", "シュルレアリスム", "表現主義", "レオナルド・ダ・ヴィンチ", "ミケランジェロ", "ラファエル・サンティ", "ボッティチェリ", "マザッチョ",
         "アルブレヒト・デューラー", "カラヴァッジオ", "レンブラント・ファン・レイン", "ヨハネス・フェルメール", "ディエゴ・ベラスケス", "フランシスコ・デ・ゴヤ", "ウジェーヌ・ドラクロワ", "エドゥアール・マネ", "クロード・モネ", "ポール・セザンヌ",
@@ -68,7 +68,7 @@ SEED_TOPICS = {
 
 class QuizItem(BaseModel):
     grade: str = Field(description="「4級」「3級」「2級」「1級」のいずれか1つ")
-    use_image: bool = Field(description="画像の図版を見て答える問題ならTrue、テキストのみで答える問題ならFalse")
+    use_image: bool = Field(description="添付画像ファイル名が設問の絵画・彫刻・建築そのものである場合のみTrue、それ以外は必ずFalse")
     question: str = Field(description="美術検定の過去問らしい1〜2文の簡潔な問題文")
     choices: list[str] = Field(description="4つの選択肢（4・3級は単語や短い組み合わせ、2級は単語または45字以内の簡潔な1文。必ず4要素）")
     answer: int = Field(description="正解のインデックス番号（0〜3）")
@@ -95,13 +95,15 @@ class RateLimiter:
 client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
 rate_limiter = RateLimiter(MIN_API_INTERVAL)
 WIKI_URL = "https://ja.wikipedia.org/w/api.php"
-WIKI_HEADERS = {"User-Agent": "BijutsuKenteiQuizBot/8.0 (SimilarAndRelatedSet)"}
+WIKI_HEADERS = {"User-Agent": "BijutsuKenteiQuizBot/8.1 (ImageFilenameVerified)"}
 
-def fetch_wiki_batch(titles: list[str]) -> tuple[dict[str, tuple[str, str, str]], list[str]]:
+BAD_IMG_WORDS = [".svg", "icon", "logo", "flag_of", "commons-", "map", "location", "signature", "grave", "tomb", "plaque", "eskolak", "escuela", "street", "station"]
+
+def fetch_wiki_batch(titles: list[str]) -> tuple[dict[str, tuple[str, str, str, str]], list[str]]:
     found, failed = {}, []
     for i in range(0, len(titles), 20):
         chunk = titles[i:i + 20]
-        params = {"action": "query", "format": "json", "formatversion": "2", "redirects": "1", "titles": "|".join(chunk), "prop": "extracts|pageimages", "explaintext": "1", "exchars": "3000", "piprop": "thumbnail", "pithumbsize": "600"}
+        params = {"action": "query", "format": "json", "formatversion": "2", "redirects": "1", "titles": "|".join(chunk), "prop": "extracts|pageimages", "explaintext": "1", "exchars": "3000", "piprop": "thumbnail|name", "pithumbsize": "600"}
         try:
             res = requests.get(WIKI_URL, headers=WIKI_HEADERS, params=params, timeout=20)
             res.raise_for_status()
@@ -111,16 +113,18 @@ def fetch_wiki_batch(titles: list[str]) -> tuple[dict[str, tuple[str, str, str]]
             page_map = {}
             for p in query.get("pages", []):
                 if not p.get("missing") and p.get("extract"):
-                    img = p.get("thumbnail", {}).get("source", "")
-                    if any(x in img.lower() for x in [".svg", "icon", "logo", "flag_of", "commons-"]):
-                        img = ""
-                    page_map[p["title"]] = (p["extract"], img)
+                    img_url = p.get("thumbnail", {}).get("source", "")
+                    img_name = p.get("pageimage", "")
+                    check_str = f"{img_url} {img_name}".lower()
+                    if any(w in check_str for w in BAD_IMG_WORDS):
+                        img_url, img_name = "", ""
+                    page_map[p["title"]] = (p["extract"], img_url, img_name)
             for raw in chunk:
                 t = norm_map.get(raw, raw)
                 for _ in range(5):
                     t = redir_map.get(t, t)
                 if t in page_map and len(page_map[t][0]) >= 150 and "曖昧さ回避" not in page_map[t][0][:150]:
-                    found[raw] = (t, page_map[t][0], page_map[t][1])
+                    found[raw] = (t, page_map[t][0], page_map[t][1], page_map[t][2])
                 else:
                     failed.append(raw)
         except Exception as e:
@@ -154,16 +158,17 @@ def discover_related_topics(category_name: str, existing_titles: set, skip_title
         print(f"[Discover Error] {e}")
         return []
 
-def generate_quiz_bundle(category_name: str, wiki_title: str, wiki_text: str, has_image: bool, num_questions: int) -> list[dict]:
-    img_rule = (
-        "【図版問題の指定】この記事には作品・建築等の画像があります。第1問は必ず `use_image: true` にし、"
-        "「画像の作品のテーマはどの物語をもとにしていますか」「画像の作品を描いた画家と同時代に同じ国で活動したのはだれですか」"
-        "「画像の建築物の様式はどれですか」「画像の作品とほぼ同時代に作られた作品はどれですか」のように、"
-        "図版を見て作品を特定したうえで周辺知識を問う公式過去問形式にしてください（問題文中に作品名や作者名を書かないこと）。"
-        "第2問・第3問は `use_image: false` のテキスト問題にしてください。"
-        if has_image else
-        "【図版なし】この記事には画像がないため、すべて `use_image: false` にしてください。"
-    )
+def generate_quiz_bundle(category_name: str, wiki_title: str, wiki_text: str, img_name: str, num_questions: int) -> list[dict]:
+    if img_name:
+        img_rule = (
+            f"【添付候補の画像ファイル名】{img_name}\n"
+            "【図版判定の厳格ルール（重要）】\n"
+            "・上記の画像ファイル名が、設問で問う**絵画・彫刻・工芸品・歴史的建築物そのものの写真**（例：Mona_Lisa, Hokusai_Great_Wave, Parthenon, Horyuji など）であると明確に判断できる場合のみ、第1問を `use_image: true` にしてください。\n"
+            "・ピカソ・ダリ・ウォーホル・草間彌生など著作権保護期間内の現代作品や、ファイル名が「町の風景・学校・美術館の外観・作家の肖像写真・無関係な写真」である場合は、**絶対に `use_image: true` にせず、全問 `use_image: false` のテキスト問題**にしてください。\n"
+            "・`use_image: true` にする場合は、画像の対象に合わせて「画像の絵画を描いた〜」「画像の建築物の様式は〜」「画像の彫刻について〜」のように表現し、問題文に作品名・建物名を書かないこと。"
+        )
+    else:
+        img_rule = "【図版なし】この記事には適切な画像がないため、全問 `use_image: false` のテキスト問題にしてください。"
     prompt = f"""あなたは「美術検定」の過去問作成委員です。以下のWikipedia記事をもとに、**「公式過去問スタイルの本問（第1問）」＋「その周辺知識を問う類題2問（第2問・第3問）」**の計{num_questions}問を作成してください。
 
 【出題分野】{category_name}
@@ -184,7 +189,7 @@ def generate_quiz_bundle(category_name: str, wiki_title: str, wiki_text: str, ha
     for attempt in range(3):
         try:
             rate_limiter.wait()
-            response = client.models.generate_content(model=MODEL_NAME, contents=prompt, config=types.GenerateContentConfig(response_mime_type="application/json", response_schema=QuizBatch, temperature=0.4))
+            response = client.models.generate_content(model=MODEL_NAME, contents=prompt, config=types.GenerateContentConfig(response_mime_type="application/json", response_schema=QuizBatch, temperature=0.35))
             data = json.loads(response.text)
             valid = [q for q in data.get("quizzes", []) if len(q.get("choices", [])) == 4 and len(q.get("explanations", [])) == 4]
             if valid:
@@ -248,7 +253,7 @@ def main():
         valid_entries, seen_resolved = [], set(existing_titles)
         for raw_t in target_titles:
             if raw_t in wiki_map and wiki_map[raw_t][0] not in seen_resolved:
-                valid_entries.append((raw_t, wiki_map[raw_t][0], wiki_map[raw_t][1], wiki_map[raw_t][2]))
+                valid_entries.append((raw_t, wiki_map[raw_t][0], wiki_map[raw_t][1], wiki_map[raw_t][2], wiki_map[raw_t][3]))
                 seen_resolved.add(wiki_map[raw_t][0])
             if len(valid_entries) >= articles_needed:
                 break
@@ -258,11 +263,11 @@ def main():
             continue
         with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
             future_to_entry = {}
-            for raw_t, res_t, extract, img_url in valid_entries:
+            for raw_t, res_t, extract, img_url, img_name in valid_entries:
                 n_q = QUESTIONS_PER_ARTICLE if len(extract) >= 500 else 1
-                future_to_entry[executor.submit(generate_quiz_bundle, meta["name"], res_t, extract, bool(img_url), n_q)] = (res_t, img_url)
+                future_to_entry[executor.submit(generate_quiz_bundle, meta["name"], res_t, extract, img_name, n_q)] = (res_t, img_url, img_name)
             for future in as_completed(future_to_entry):
-                res_t, img_url = future_to_entry[future]
+                res_t, img_url, img_name = future_to_entry[future]
                 for quiz in future.result():
                     q_id = f"{meta['prefix']}-{next_num:02d}"
                     entry = {"id": q_id, "category": cat_id, "grade": quiz["grade"], "question": quiz["question"], "choices": quiz["choices"], "answer": quiz["answer"], "explanations": quiz["explanations"], "wikiTitle": res_t}
@@ -271,7 +276,7 @@ def main():
                     items.append(entry)
                     next_num += 1
                     total_added += 1
-                    tag = " [図版]" if "imageUrl" in entry else ""
+                    tag = f" [図版:{img_name[:20]}]" if "imageUrl" in entry else ""
                     print(f"  [Added] {q_id} ({quiz['grade']}){tag}: {res_t}")
         save_json(f"data/{cat_id}.json", items)
         save_json(SKIP_CACHE_PATH, sorted(skip_titles))
