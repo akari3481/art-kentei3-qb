@@ -95,11 +95,11 @@ class RateLimiter:
 client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
 rate_limiter = RateLimiter(MIN_API_INTERVAL)
 WIKI_URL = "https://ja.wikipedia.org/w/api.php"
-WIKI_HEADERS = {"User-Agent": "BijutsuKenteiQuizBot/8.3 (Force120Batch)"}
+WIKI_HEADERS = {"User-Agent": "BijutsuKenteiQuizBot/9.0 (AppendOnlySafe)"}
 
 BAD_IMG_WORDS = [".svg", "icon", "logo", "flag_of", "commons-", "map", "location", "signature", "grave", "tomb", "plaque", "eskolak", "escuela", "street", "station", "portrait"]
 
-def fetch_wiki_batch(titles: list[str]) -> tuple[dict[str, tuple[str, str, str]], list[str]]:
+def fetch_wiki_batch(titles: list[str]) -> tuple[dict[str, tuple[str, str, str, str]], list[str]]:
     found, failed = {}, []
     for i in range(0, len(titles), 20):
         chunk = titles[i:i + 20]
@@ -219,16 +219,10 @@ def save_json(path: str, data):
 def main():
     start_time = time.time()
     batch_size = max(120, int(os.environ.get("BATCH_SIZE") or "120"))
-    reset_data = os.environ.get("RESET_DATA", "false").lower() == "true"
     os.makedirs("data", exist_ok=True)
     cat_items = {cat_id: load_json(f"data/{cat_id}.json", []) for cat_id in CATEGORY_META}
     skip_titles = set(load_json(SKIP_CACHE_PATH, []))
     current_total = sum(len(v) for v in cat_items.values())
-    if reset_data or current_total <= 40:
-        print(f"[Reset] 既存の問題データ（{current_total}問）をクリーンアップして新規作成します。")
-        cat_items = {cat_id: [] for cat_id in CATEGORY_META}
-        skip_titles = set()
-        current_total = 0
     if current_total >= MAX_TOTAL_QUESTIONS:
         print(f"現在の問題数（{current_total}問）が上限目標（{MAX_TOTAL_QUESTIONS}問）に達しているため終了します。")
         return
@@ -259,7 +253,6 @@ def main():
                 break
         print(f"=== {meta['name']} (現在{len(items)}問 / {len(valid_entries)}記事から作問) ===")
         if not valid_entries:
-            save_json(f"data/{cat_id}.json", items)
             continue
         with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
             future_to_entry = {}
