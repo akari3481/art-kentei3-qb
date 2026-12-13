@@ -38,13 +38,11 @@
 
     <!-- タブ1：演習メニュー -->
     <div id="practiceTabContent">
-      <!-- キーワード検索ボックス -->
       <div class="search-box">
         <input type="search" id="searchInput" class="search-input" placeholder="画家名・作品名・用語で検索（スペース区切り可）">
         <button type="button" id="clearSearchBtn" class="search-clear hidden" aria-label="検索をクリア">×</button>
       </div>
 
-      <!-- 検索結果エリア（検索入力時のみ表示） -->
       <div id="searchResultsArea" class="hidden">
         <div class="card" style="padding:12px 14px;">
           <div class="search-res-header">
@@ -55,7 +53,6 @@
         </div>
       </div>
 
-      <!-- 通常の演習メニュー -->
       <div id="normalPracticeArea">
         <div class="card">
           <div class="stat-title">
@@ -85,6 +82,7 @@
         </div>
       </div>
     </div>
+
     <!-- タブ2：学習記録（6角形レーダーチャート） -->
     <div id="statsTabContent" class="hidden">
       <div class="card">
@@ -103,7 +101,6 @@
       <div id="statsDetailList"></div>
     </div>
   </div>
-
 </main>
 
 <main id="quizView" class="container hidden">
@@ -113,11 +110,18 @@
         <span id="qId" class="q-id"></span>
         <span id="qGrade" class="badge badge-grade"></span>
         <span id="qCategory" class="badge"></span>
+        <span id="qVisualBadge" class="badge badge-visual hidden">図版</span>
       </div>
       <span id="qStatusPill" class="status-pill">未演習</span>
     </div>
 
     <p id="qText" class="q-text"></p>
+
+    <figure id="qFigureBox" class="q-figure hidden">
+      <img id="qFigureImg" class="q-figure-img" alt="問題図版" loading="lazy">
+      <figcaption class="q-figure-cap">タップで全画面拡大</figcaption>
+    </figure>
+
     <div id="choicesContainer"></div>
 
     <button id="checkBtn" class="primary-action" disabled>解答を確認する</button>
@@ -170,6 +174,12 @@
     </div>
     <div id="modalListBody"></div>
   </div>
+</div>
+
+<div id="imageLightbox" class="lightbox-backdrop hidden" role="dialog" aria-modal="true" aria-label="図版拡大表示">
+  <button type="button" id="closeLightboxBtn" class="lightbox-close" aria-label="閉じる">×</button>
+  <img id="lightboxImg" class="lightbox-img" alt="拡大図版">
+  <div class="lightbox-hint">画面をタップすると閉じます</div>
 </div>
 
 <script src="./app.js"></script>
