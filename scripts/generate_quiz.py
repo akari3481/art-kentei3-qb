@@ -95,7 +95,7 @@ class RateLimiter:
 client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
 rate_limiter = RateLimiter(MIN_API_INTERVAL)
 WIKI_URL = "https://ja.wikipedia.org/w/api.php"
-WIKI_HEADERS = {"User-Agent": "BijutsuKenteiQuizBot/8.2 (NoPortraitVisuals)"}
+WIKI_HEADERS = {"User-Agent": "BijutsuKenteiQuizBot/8.3 (Force120Batch)"}
 
 BAD_IMG_WORDS = [".svg", "icon", "logo", "flag_of", "commons-", "map", "location", "signature", "grave", "tomb", "plaque", "eskolak", "escuela", "street", "station", "portrait"]
 
@@ -218,22 +218,22 @@ def save_json(path: str, data):
 
 def main():
     start_time = time.time()
-    batch_size = int(os.environ.get("BATCH_SIZE", "120"))
+    batch_size = max(120, int(os.environ.get("BATCH_SIZE") or "120"))
     reset_data = os.environ.get("RESET_DATA", "false").lower() == "true"
     os.makedirs("data", exist_ok=True)
-    if reset_data:
-        print("[Reset] 既存の問題データとスキップ履歴をクリーンアップして新規作成します。")
+    cat_items = {cat_id: load_json(f"data/{cat_id}.json", []) for cat_id in CATEGORY_META}
+    skip_titles = set(load_json(SKIP_CACHE_PATH, []))
+    current_total = sum(len(v) for v in cat_items.values())
+    if reset_data or current_total <= 40:
+        print(f"[Reset] 既存の問題データ（{current_total}問）をクリーンアップして新規作成します。")
         cat_items = {cat_id: [] for cat_id in CATEGORY_META}
         skip_titles = set()
-    else:
-        cat_items = {cat_id: load_json(f"data/{cat_id}.json", []) for cat_id in CATEGORY_META}
-        skip_titles = set(load_json(SKIP_CACHE_PATH, []))
-    current_total = sum(len(v) for v in cat_items.values())
+        current_total = 0
     if current_total >= MAX_TOTAL_QUESTIONS:
         print(f"現在の問題数（{current_total}問）が上限目標（{MAX_TOTAL_QUESTIONS}問）に達しているため終了します。")
         return
     sorted_cats = sorted(CATEGORY_META.keys(), key=lambda c: len(cat_items[c]))
-    per_cat_quota = max(3, batch_size // len(CATEGORY_META))
+    per_cat_quota = max(21, batch_size // len(CATEGORY_META))
     total_added = 0
     for cat_id in sorted_cats:
         if time.time() - start_time > MAX_RUNTIME_SEC or current_total + total_added >= MAX_TOTAL_QUESTIONS:
@@ -241,7 +241,7 @@ def main():
         meta, items = CATEGORY_META[cat_id], cat_items[cat_id]
         existing_titles = {item.get("wikiTitle") for item in items if item.get("wikiTitle")}
         next_num = get_next_number(items)
-        articles_needed = max(1, (per_cat_quota + QUESTIONS_PER_ARTICLE - 1) // QUESTIONS_PER_ARTICLE)
+        articles_needed = max(7, (per_cat_quota + QUESTIONS_PER_ARTICLE - 1) // QUESTIONS_PER_ARTICLE)
         queue = [t for t in SEED_TOPICS.get(cat_id, []) if t not in existing_titles and t not in skip_titles]
         if len(queue) < articles_needed and existing_titles:
             for t in discover_related_topics(meta["name"], existing_titles, skip_titles, articles_needed - len(queue)):
