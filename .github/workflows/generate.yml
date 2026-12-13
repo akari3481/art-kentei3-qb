@@ -4,9 +4,12 @@ on:
   workflow_dispatch:
     inputs:
       batch_size:
-        description: '1回で追加する問題数（目安: 30〜60）'
+        description: '1回で追加する問題数（目安: 120〜180）'
         required: true
-        default: '30'
+        default: '120'
+  schedule:
+    # 6時間ごとに自動実行し、1,200問に達するまで自動で問題を追加
+    - cron: '15 */6 * * *'
 
 permissions:
   contents: write
@@ -29,7 +32,7 @@ jobs:
       - name: Generate questions from Wikipedia
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          BATCH_SIZE: ${{ github.event.inputs.batch_size }}
+          BATCH_SIZE: ${{ github.event.inputs.batch_size || '120' }}
         run: python scripts/generate_quiz.py
 
       - name: Commit and push updated JSON
