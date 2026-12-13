@@ -13,7 +13,6 @@ on:
         required: false
         default: false
   schedule:
-    # 6時間ごとに自動実行し、1,200問に達するまで自動で問題を追加
     - cron: '15 */6 * * *'
 
 permissions:
