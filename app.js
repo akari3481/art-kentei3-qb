@@ -160,7 +160,8 @@ function renderHome() {
   });
   　    catListEl.appendChild(item);
   });
-  renderStatsView(pool);
+    renderStatsView(pool);
+  handleSearchInput();
 }
 }
 
@@ -173,13 +174,13 @@ document.querySelectorAll(".grade-pill").forEach(pill => {
   });
 });
 
-function startQuiz(list, title) {
+function startQuiz(list, title, initialIndex = 0) {
   if (!list.length) {
     alert("該当する問題がありません。");
     return;
   }
   activeList = list;
-  currentIndex = 0;
+  currentIndex = initialIndex;
   document.getElementById("homeView").classList.add("hidden");
   document.getElementById("quizView").classList.remove("hidden");
   document.getElementById("bottomNav").classList.remove("hidden");
@@ -609,5 +610,111 @@ document.getElementById("tabStatsBtn").addEventListener("click", () => {
   document.getElementById("tabPracticeBtn").classList.remove("active");
   document.getElementById("statsTabContent").classList.remove("hidden");
   document.getElementById("practiceTabContent").classList.add("hidden");
+});
+// ===== キーワード検索機能（1,000問対応） =====
+let currentSearchHits = [];
+
+function searchQuestions(pool, rawQuery) {
+  const keywords = rawQuery.trim().toLowerCase().split(/[\s\u3000]+/).filter(Boolean);
+  if (!keywords.length) return [];
+  return pool.filter(q => {
+    const haystack = [
+      q.id,
+      q.wikiTitle || "",
+      q.question || "",
+      ...(q.choices || []),
+      ...(q.explanations || []),
+      store.notes[q.id] || ""
+    ].join(" ").toLowerCase();
+    return keywords.every(kw => haystack.includes(kw));
+  });
+}
+
+function handleSearchInput() {
+  const inputEl = document.getElementById("searchInput");
+  const clearBtn = document.getElementById("clearSearchBtn");
+  const normalArea = document.getElementById("normalPracticeArea");
+  const resultsArea = document.getElementById("searchResultsArea");
+  if (!inputEl) return;
+
+  const query = inputEl.value;
+  if (!query.trim()) {
+    clearBtn.classList.add("hidden");
+    normalArea.classList.remove("hidden");
+    resultsArea.classList.add("hidden");
+    currentSearchHits = [];
+    return;
+  }
+
+  clearBtn.classList.remove("hidden");
+  normalArea.classList.add("hidden");
+  resultsArea.classList.remove("hidden");
+
+  const pool = getFilteredQuestions();
+  currentSearchHits = searchQuestions(pool, query);
+
+  const countText = document.getElementById("searchCountText");
+  const startAllBtn = document.getElementById("startSearchQuizBtn");
+  const listEl = document.getElementById("searchResultList");
+
+  countText.textContent = `検索結果：${currentSearchHits.length}件`;
+  startAllBtn.classList.toggle("hidden", currentSearchHits.length === 0);
+  listEl.innerHTML = "";
+
+  if (currentSearchHits.length === 0) {
+    listEl.innerHTML = `<div style="padding:18px 4px;text-align:center;color:var(--muted);font-size:13px;">一致する問題が見つかりませんでした。別のキーワードや「すべての級」でお試しください。</div>`;
+    return;
+  }
+
+  const catMap = Object.fromEntries(CATEGORIES.map(c => [c.id, c.name]));
+  const frag = document.createDocumentFragment();
+  const displayLimit = 80;
+
+  currentSearchHits.slice(0, displayLimit).forEach((q, idx) => {
+    const st = STATUS_META[getStatus(q.id)] || STATUS_META.unseen;
+    const item = document.createElement("div");
+    item.className = "search-item";
+    item.innerHTML = `
+      <div class="search-item-top">
+        <div class="badges">
+          <span class="q-id">${q.id}</span>
+          <span class="badge badge-grade">${q.grade || ""}</span>
+          <span class="badge">${catMap[q.category] || ""}</span>
+        </div>
+        <span class="status-pill" style="background:${st.color};">${st.label}</span>
+      </div>
+      <div class="search-item-q"></div>
+      <div class="search-item-sub"></div>
+    `;
+    item.querySelector(".search-item-q").textContent = q.question;
+    item.querySelector(".search-item-sub").textContent = q.wikiTitle ? `関連項目：${q.wikiTitle}` : "";
+    item.addEventListener("click", () => {
+      startQuiz(currentSearchHits, `検索「${query.trim()}」`, idx);
+    });
+    frag.appendChild(item);
+  });
+
+  if (currentSearchHits.length > displayLimit) {
+    const moreNote = document.createElement("div");
+    moreNote.style.cssText = "padding:10px 4px;text-align:center;color:var(--muted);font-size:12px;";
+    moreNote.textContent = `上位${displayLimit}件を表示中（全${currentSearchHits.length}件を「ヒット問題を演習」で解けます）`;
+    frag.appendChild(moreNote);
+  }
+
+  listEl.appendChild(frag);
+}
+
+document.getElementById("searchInput").addEventListener("input", handleSearchInput);
+
+document.getElementById("clearSearchBtn").addEventListener("click", () => {
+  const inputEl = document.getElementById("searchInput");
+  inputEl.value = "";
+  handleSearchInput();
+  inputEl.focus();
+});
+
+document.getElementById("startSearchQuizBtn").addEventListener("click", () => {
+  const query = document.getElementById("searchInput").value.trim();
+  startQuiz(currentSearchHits, `検索「${query}」`);
 });
 loadAllQuestions();
