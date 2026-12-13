@@ -4,12 +4,13 @@ from pydantic import BaseModel, Field
 from google import genai
 from google.genai import types
 
+SCRIPT_VERSION = "v10.0"
 MODEL_NAME = "gemini-3.5-flash-lite"
 MAX_WORKERS = 5
 MIN_API_INTERVAL = 0.8
 MAX_RUNTIME_SEC = 330
 QUESTIONS_PER_ARTICLE = 3
-MAX_TOTAL_QUESTIONS = 1200
+MAX_TOTAL_QUESTIONS = 1500
 SKIP_CACHE_PATH = "data/skip_titles.json"
 
 CATEGORY_META = {
@@ -23,46 +24,58 @@ CATEGORY_META = {
 
 SEED_TOPICS = {
     "western": [
-        "モナ・リザ", "最後の晩餐", "ヴィーナスの誕生", "アテネの学堂", "ダビデ像", "ひまわり", "星月夜", "睡蓮", "印象・日の出", "民衆を導く自由の女神",
-        "落穂拾い", "真珠の耳飾りの少女", "夜警", "ラス・メニーナス", "叫び", "接吻", "ミロのヴィーナス", "裸のマハ", "貢の銭", "ゲルニカ",
-        "ルネサンス", "マニエリスム", "バロック", "ロココ", "新古典主義", "ロマン主義", "写実主義", "印象派", "ポスト印象派", "フォーヴィスム",
-        "キュビスム", "未来派", "ダダイスム", "シュルレアリスム", "表現主義", "レオナルド・ダ・ヴィンチ", "ミケランジェロ", "ラファエル・サンティ", "ボッティチェリ", "マザッチョ",
-        "アルブレヒト・デューラー", "カラヴァッジオ", "レンブラント・ファン・レイン", "ヨハネス・フェルメール", "ディエゴ・ベラスケス", "フランシスコ・デ・ゴヤ", "ウジェーヌ・ドラクロワ", "エドゥアール・マネ", "クロード・モネ", "ポール・セザンヌ",
-        "フィンセント・ファン・ゴッホ", "アンリ・マティス", "パブロ・ピカソ", "ワシリー・カンディンスキー", "サルバドール・ダリ", "パルテノン神殿", "ジャポニスム", "ヴァニタス", "イコン", "頽廃芸術展"
+        "エジプト美術", "パルテノン神殿", "ミロのヴィーナス", "ラオコーン像", "ビザンティン美術", "ロマネスク", "ゴシック建築", "シャルトル大聖堂", "ジョット・ディ・ボンドーネ", "ルネサンス",
+        "モナ・リザ", "最後の晩餐", "ヴィーナスの誕生", "アテネの学堂", "ダビデ像", "サンタ・マリア・デル・フィオーレ大聖堂", "マザッチョ", "ボッティチェリ", "レオナルド・ダ・ヴィンチ", "ミケランジェロ",
+        "ラファエル・サンティ", "ティツィアーノ・ヴェチェッリオ", "ヤン・ファン・エイク", "ヒエロニムス・ボス", "ピーテル・ブリューゲル", "アルブレヒト・デューラー", "マニエリスム", "エル・グレコ", "バロック", "カラヴァッジオ",
+        "ベルニーニ", "レンブラント・ファン・レイン", "夜警", "ヨハネス・フェルメール", "真珠の耳飾りの少女", "ディエゴ・ベラスケス", "ラス・メニーナス", "ピーテル・パウル・ルーベンス", "ヴァニタス", "イコン",
+        "ロココ", "アントワーヌ・ヴァトー", "フランソワ・ブーシェ", "新古典主義", "ジャック＝ルイ・ダヴィッド", "ドミニク・アングル", "ロマン主義", "ウジェーヌ・ドラクロワ", "民衆を導く自由の女神", "フランシスコ・デ・ゴヤ",
+        "裸のマハ", "ジョゼフ・マロード・ウィリアム・ターナー", "写実主義", "ギュスターヴ・クールベ", "バルビゾン派", "ジャン＝フランソワ・ミレー", "落穂拾い", "ラファエル前派", "エドゥアール・マネ", "印象派",
+        "クロード・モネ", "印象・日の出", "睡蓮", "ピエール＝オーギュスト・ルノワール", "エドガー・ドガ", "ポスト印象派", "ポール・セザンヌ", "フィンセント・ファン・ゴッホ", "ひまわり", "星月夜",
+        "ポール・ゴーギャン", "ジョルジュ・スーラ", "象徴主義", "グスタフ・クリムト", "接吻", "エドヴァルド・ムンク", "叫び", "オーギュスト・ロダン", "フォーヴィスム", "アンリ・マティス",
+        "キュビスム", "パブロ・ピカソ", "ゲルニカ", "表現主義", "ワシリー・カンディンスキー", "青騎士", "未来派", "ダダイスム", "シュルレアリスム", "サルバドール・ダリ", "エコール・ド・パリ", "頽廃芸術展"
     ],
     "japanese": [
-        "風神雷神図屏風", "富嶽三十六景", "見返り美人図", "鳥獣人物戯画", "源氏物語絵巻", "伴大納言絵巻", "洛中洛外図", "松林図屏風", "燕子花図屏風", "紅白梅図屏風",
-        "動植綵絵", "阿修羅像", "金剛力士像", "普賢菩薩", "法隆寺", "東大寺", "平等院鳳凰堂", "姫路城", "桂離宮", "日光東照宮",
-        "縄文土器", "須恵器", "埴輪", "銅鐸", "水墨画", "大和絵", "絵巻物", "狩野派", "琳派", "浮世絵",
-        "運慶", "快慶", "寄木造", "雪舟", "狩野永徳", "長谷川等伯", "本阿弥光悦", "俵屋宗達", "尾形光琳", "伊藤若冲",
-        "円山応挙", "鈴木春信", "葛飾北斎", "歌川広重", "喜多川歌麿", "東洲斎写楽", "黒田清輝", "横山大観", "菱田春草", "岸田劉生",
-        "藤田嗣治", "国吉康雄", "林忠正", "ジョサイア・コンドル", "アントニオ・フォンタネージ", "頂相", "正倉院", "曼荼羅"
+        "縄文土器", "弥生土器", "銅鐸", "埴輪", "装飾古墳", "法隆寺", "法隆寺金堂壁画", "薬師寺", "東大寺", "阿修羅像",
+        "唐招提寺", "正倉院", "密教美術", "曼荼羅", "平等院鳳凰堂", "浄土教美術", "大和絵", "源氏物語絵巻", "鳥獣人物戯画", "伴大納言絵巻",
+        "信貴山縁起", "平家納経", "運慶", "快慶", "金剛力士像", "寄木造", "頂相", "春日権現験記絵", "一遍上人絵伝", "水墨画",
+        "雪舟", "枯山水", "龍安寺", "狩野派", "狩野永徳", "唐獅子図屏風", "長谷川等伯", "松林図屏風", "海北友松", "洛中洛外図",
+        "姫路城", "桂離宮", "日光東照宮", "南蛮美術", "琳派", "本阿弥光悦", "俵屋宗達", "風神雷神図屏風", "尾形光琳", "燕子花図屏風",
+        "紅白梅図屏風", "酒井抱一", "文人画", "池大雅", "与謝蕪村", "伊藤若冲", "動植綵絵", "曽我蕭白", "長沢芦雪", "円山応挙",
+        "浮世絵", "菱川師宣", "見返り美人図", "鈴木春信", "喜多川歌麿", "東洲斎写楽", "葛飾北斎", "富嶽三十六景", "歌川広重", "東海道五十三次",
+        "司馬江漢", "お雇い外国人", "アントニオ・フォンタネージ", "ジョサイア・コンドル", "フェノロサ", "岡倉天心", "狩野芳崖", "橋本雅邦", "横山大観", "菱田春草",
+        "黒田清輝", "浅井忠", "青木繁", "岸田劉生", "藤田嗣治", "国吉康雄", "林忠正", "佐伯祐三", "竹久夢二", "前田青邨"
     ],
     "modern": [
-        "マルセル・デュシャン", "泉 (デュシャン)", "アンディ・ウォーホル", "ロイ・リキテンスタイン", "ジャクソン・ポロック", "マーク・ロスコ", "イヴ・クライン", "ヨーゼフ・ボイス", "ナム・ジュン・パイク", "ドナルド・ジャッド",
-        "クリストとジャンヌ＝クロード", "ゲルハルト・リヒター", "シンディ・シャーマン", "ジェフ・クーンズ", "ダミアン・ハースト", "オラファー・エリアソン", "バンクシー", "キース・ヘリング", "ジャン＝ミシェル・バスキア", "草間彌生",
-        "岡本太郎", "具体美術協会", "もの派", "李禹煥", "横尾忠則", "森村泰昌", "杉本博司", "宮島達男", "奈良美智", "村上隆",
-        "会田誠", "塩田千春", "名和晃平", "チームラボ", "ポップアート", "抽象表現主義", "ミニマリズム", "コンセプチュアル・アート", "ランド・アート", "パフォーマンス・アート",
-        "メディアアート", "インスタレーション", "レディメイド", "サイトスペシフィック・アート", "フルクサス", "ハプニング", "アール・ブリュット"
+        "マルセル・デュシャン", "泉 (デュシャン)", "レディメイド", "コンスタンティン・ブランクーシ", "ピエト・モンドリアン", "抽象表現主義", "ジャクソン・ポロック", "マーク・ロスコ", "バーネット・ニューマン", "ウィレム・デ・クーニング",
+        "イヴ・クライン", "ルチオ・フォンタナ", "ポップアート", "アンディ・ウォーホル", "ロイ・リキテンスタイン", "リチャード・ハミルトン", "ジャスパー・ジョーンズ", "ロバート・ラウシェンバーグ", "ネオダダ", "ミニマリズム",
+        "ドナルド・ジャッド", "ソル・ルウィット", "コンセプチュアル・アート", "ジョセフ・コスース", "ランド・アート", "ロバート・スミッソン", "クリストとジャンヌ＝クロード", "アルテ・ポーヴェラ", "ヨーゼフ・ボイス", "フルクサス",
+        "ナム・ジュン・パイク", "ハプニング", "パフォーマンス・アート", "インスタレーション", "サイトスペシフィック・アート", "メディアアート", "ゲルハルト・リヒター", "アンゼルム・キーファー", "シンディ・シャーマン", "バーバラ・クルーガー",
+        "ジェフ・クーンズ", "ダミアン・ハースト", "オラファー・エリアソン", "アニッシュ・カプーア", "バンクシー", "キース・ヘリング", "ジャン＝ミシェル・バスキア", "アール・ブリュット", "草間彌生", "岡本太郎",
+        "具体美術協会", "吉原治良", "もの派", "李禹煥", "菅木志雄", "関根伸夫", "赤瀬川原平", "横尾忠則", "森村泰昌", "杉本博司",
+        "宮島達男", "奈良美智", "村上隆", "会田誠", "塩田千春", "名和晃平", "チームラボ", "ヤノベケンジ", "束芋", "内藤礼"
     ],
     "craft": [
-        "アーツ・アンド・クラフツ運動", "アール・ヌーヴォー", "アール・デコ", "クライスラー・ビルディング", "バウハウス", "デ・ステイル", "ロシア構成主義", "ウィリアム・モリス", "アルフォンス・ミュシャ", "エミール・ガレ",
-        "ル・コルビュジエ", "チャールズ・イームズ", "フランク・ロイド・ライト", "アントニ・ガウディ", "民藝運動", "柳宗悦", "濱田庄司", "河井寛次郎", "バーナード・リーチ", "北大路魯山人",
-        "蒔絵", "螺鈿", "友禅", "西陣織", "有田焼", "九谷焼", "備前焼", "志野焼", "織部焼", "楽焼",
-        "輪島塗", "ガンダーラ美術", "敦煌莫高窟", "雲崗石窟", "青磁", "白磁", "景徳鎮", "高麗青磁", "インダストリアルデザイン", "タイポグラフィ"
+        "アーツ・アンド・クラフツ運動", "ウィリアム・モリス", "アール・ヌーヴォー", "アルフォンス・ミュシャ", "エミール・ガレ", "ルネ・ラリック", "アントニ・ガウディ", "アール・デコ", "クライスラー・ビルディング", "バウハウス",
+        "ヴァルター・グロピウス", "ミース・ファン・デル・ローエ", "ル・コルビュジエ", "デ・ステイル", "ヘリット・リートフェルト", "ロシア構成主義", "チャールズ・イームズ", "フランク・ロイド・ライト", "イサム・ノグチ", "インダストリアルデザイン",
+        "タイポグラフィ", "ポスター芸術", "民藝運動", "柳宗悦", "濱田庄司", "河井寛次郎", "バーナード・リーチ", "芹沢銈介", "北大路魯山人", "富本憲吉",
+        "蒔絵", "螺鈿", "輪島塗", "友禅", "西陣織", "有田焼", "伊万里焼", "九谷焼", "備前焼", "萩焼",
+        "志野焼", "織部焼", "楽焼", "唐津焼", "人間国宝", "ガンダーラ美術", "アジャンター石窟群", "敦煌莫高窟", "雲崗石窟", "龍門石窟",
+        "青銅器", "唐三彩", "青磁", "白磁", "景徳鎮", "宋元画", "高麗青磁", "朝鮮白磁", "アンコール・ワット", "イスラーム美術"
     ],
     "basics": [
-        "油彩", "テンペラ", "フレスコ", "水彩", "パステル", "木炭", "岩絵具", "プルシアン・ブルー", "ラピスラズリ", "膠",
-        "和紙", "絹本", "紙本", "木版画", "錦絵", "リトグラフ", "シルクスクリーン", "エッチング", "ドライポイント", "メゾチント",
-        "アクアチント", "線遠近法", "空気遠近法", "スフマート", "キアロスクーロ", "短縮法", "トロンプ・ルイユ", "黄金比", "補色", "三原色",
-        "コラージュ", "フロッタージュ", "デカルコマニー", "ドリッピング", "レリーフ", "鋳造", "表装", "掛軸", "屏風", "襖絵",
-        "モザイク", "ステンドグラス", "写真術", "ダゲレオタイプ", "カメラ・オブスクラ", "ペンティメント", "修復", "カンヴァス"
+        "テンペラ", "フレスコ", "油彩", "水彩", "グワッシュ", "パステル", "木炭", "岩絵具", "胡粉", "膠",
+        "プルシアン・ブルー", "ラピスラズリ", "和紙", "絹本", "紙本", "カンヴァス", "木版画", "錦絵", "浮世絵の技法", "リトグラフ",
+        "シルクスクリーン", "エッチング", "ドライポイント", "メゾチント", "アクアチント", "エングレーヴィング", "線遠近法", "空気遠近法", "スフマート", "キアロスクーロ",
+        "短縮法", "トロンプ・ルイユ", "黄金比", "補色", "三原色", "色相環", "明度", "彩度", "コラージュ", "パピエ・コレ",
+        "フロッタージュ", "デカルコマニー", "オートマティスム", "ドリッピング", "レリーフ", "鋳造", "乾漆造", "塑像", "表装", "掛軸",
+        "屏風", "襖絵", "巻子本", "モザイク", "ステンドグラス", "写真術", "ダゲレオタイプ", "カメラ・オブスクラ", "ペンティメント", "文化財の修復"
     ],
     "practice": [
         "ルーヴル美術館", "オルセー美術館", "ポンピドゥー・センター", "大英博物館", "ナショナル・ギャラリー", "テート・モダン", "メトロポリタン美術館", "ニューヨーク近代美術館", "グッゲンハイム美術館", "ウフィツィ美術館",
-        "プラド美術館", "エルミタージュ美術館", "東京国立博物館", "京都国立博物館", "奈良国立博物館", "国立西洋美術館", "東京国立近代美術館", "国立新美術館", "東京都現代美術館", "森美術館",
-        "金沢21世紀美術館", "地中美術館", "大原美術館", "足立美術館", "学芸員", "キュレーター", "博物館法", "文化財保護法", "国宝", "重要文化財",
-        "世界遺産", "ホワイトキューブ", "サロン・ド・パリ", "落選展", "ヴェネツィア・ビエンナーレ", "ドクメンタ", "瀬戸内国際芸術祭", "越後妻有アートトリエンナーレ", "パブリックアート", "著作権"
+        "プラド美術館", "エルミタージュ美術館", "アムステルダム国立美術館", "東京国立博物館", "京都国立博物館", "奈良国立博物館", "九州国立博物館", "国立西洋美術館", "東京国立近代美術館", "国立新美術館",
+        "東京都現代美術館", "森美術館", "金沢21世紀美術館", "地中美術館", "大原美術館", "足立美術館", "サントリー美術館", "根津美術館", "学芸員", "キュレーター",
+        "博物館法", "文化財保護法", "国宝", "重要文化財", "登録有形文化財", "無形文化財", "世界遺産", "ホワイトキューブ", "サロン・ド・パリ", "落選展",
+        "ヴェネツィア・ビエンナーレ", "ドクメンタ", "瀬戸内国際芸術祭", "越後妻有アートトリエンナーレ", "あいちトリエンナーレ", "パブリックアート", "著作権", "パブリックドメイン", "対話型鑑賞", "ミュージアム・エデュケーション"
     ]
 }
 
@@ -78,7 +91,7 @@ class QuizBatch(BaseModel):
     quizzes: list[QuizItem] = Field(description="本問1問＋周辺知識の類題2問の計3問リスト")
 
 class TopicList(BaseModel):
-    topics: list[str] = Field(description="美術検定に出題されうるWikipedia日本語版の正確な記事タイトルのリスト")
+    topics: list[str] = Field(description="美術検定の公式出題範囲に含まれるWikipedia日本語版の正確な記事タイトルのリスト")
 
 class RateLimiter:
     def __init__(self, min_interval: float):
@@ -95,7 +108,7 @@ class RateLimiter:
 client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
 rate_limiter = RateLimiter(MIN_API_INTERVAL)
 WIKI_URL = "https://ja.wikipedia.org/w/api.php"
-WIKI_HEADERS = {"User-Agent": "BijutsuKenteiQuizBot/9.0 (AppendOnlySafe)"}
+WIKI_HEADERS = {"User-Agent": "BijutsuKenteiQuizBot/10.0 (OfficialScopeAndShuffle)"}
 
 BAD_IMG_WORDS = [".svg", "icon", "logo", "flag_of", "commons-", "map", "location", "signature", "grave", "tomb", "plaque", "eskolak", "escuela", "street", "station", "portrait"]
 
@@ -131,10 +144,11 @@ def fetch_wiki_batch(titles: list[str]) -> tuple[dict[str, tuple[str, str, str, 
             print(f"[Wiki Batch Error] {e}")
     return found, failed
 
-def discover_related_topics(category_name: str, existing_titles: set, skip_titles: set, count_needed: int) -> list[str]:
-    if not existing_titles:
+def discover_related_topics(category_name: str, seed_pool: list[str], existing_titles: set, skip_titles: set, count_needed: int) -> list[str]:
+    base_titles = list(existing_titles) if existing_titles else seed_pool
+    if not base_titles:
         return []
-    sample_titles = random.sample(list(existing_titles), min(6, len(existing_titles)))
+    sample_titles = random.sample(base_titles, min(6, len(base_titles)))
     raw_links = set()
     try:
         res = requests.get(WIKI_URL, headers=WIKI_HEADERS, params={"action": "query", "format": "json", "formatversion": "2", "titles": "|".join(sample_titles), "prop": "links", "plnamespace": "0", "pllimit": "50"}, timeout=15)
@@ -148,8 +162,8 @@ def discover_related_topics(category_name: str, existing_titles: set, skip_title
     if not raw_links:
         return []
     candidates = random.sample(list(raw_links), min(70, len(raw_links)))
-    target_num = min(30, max(10, count_needed * 2))
-    prompt = f"以下のWikipedia記事タイトル候補から、「{category_name}」の美術検定（4級〜1級）の学習に役立つ有名な作品・作家・様式・技法・美術館を最大{target_num}個選んでください。\n候補: {', '.join(candidates)}"
+    target_num = min(25, max(8, count_needed * 2))
+    prompt = f"以下のWikipedia記事タイトル候補から、美術検定公式テキストの出題範囲「{category_name}」の周辺知識として重要な作品・作家・流派・技法・美術館を最大{target_num}個選んでください。\n候補: {', '.join(candidates)}"
     try:
         rate_limiter.wait()
         res = client.models.generate_content(model=MODEL_NAME, contents=prompt, config=types.GenerateContentConfig(response_mime_type="application/json", response_schema=TopicList, temperature=0.25))
@@ -164,7 +178,7 @@ def generate_quiz_bundle(category_name: str, wiki_title: str, wiki_text: str, im
             f"【添付候補の画像ファイル名】{img_name}\n"
             "【図版判定の絶対ルール】\n"
             f"1. **人物記事の図版禁止**：参照記事タイトル「{wiki_title}」が**人物（画家・彫刻家・建築家・工芸家・評論家など）の記事である場合、Wikipediaのメイン画像は作品ではなく『本人の顔写真』になるため、全問必ず `use_image: false` にしてください。**\n"
-            f"2. **作品・建築記事のみ許可**：「{wiki_title}」が**特定の作品名（絵画・彫刻・工芸品）または建築物・美術館名**の記事であり、かつ画像ファイル名「{img_name}」がその作品・建築物そのものの写真（例：Uffizi, Mona_Lisa, Hokusai, Horyuji, Parthenon 等）である場合のみ、第1問を `use_image: true` にしてください。\n"
+            f"2. **作品・建築記事のみ許可**：「{wiki_title}」が**特定の作品名（絵画・彫刻・工芸品）または建築物・美術館名**の記事であり、かつ画像ファイル名「{img_name}」がその作品・建築物そのものの写真である場合のみ、第1問を `use_image: true` にしてください。\n"
             "3. `use_image: true` にする場合は「次の画像の建築物を設計した〜」「画像の作品を描いた画家と同時代に〜」のように表現し、問題文に作品名・建物名を書かないこと。"
         )
     else:
@@ -219,6 +233,7 @@ def save_json(path: str, data):
 def main():
     start_time = time.time()
     batch_size = max(120, int(os.environ.get("BATCH_SIZE") or "120"))
+    print(f"=== [Script {SCRIPT_VERSION}] 追記専用モード / 目標追加数: 約{batch_size}問 ===")
     os.makedirs("data", exist_ok=True)
     cat_items = {cat_id: load_json(f"data/{cat_id}.json", []) for cat_id in CATEGORY_META}
     skip_titles = set(load_json(SKIP_CACHE_PATH, []))
@@ -236,12 +251,11 @@ def main():
         existing_titles = {item.get("wikiTitle") for item in items if item.get("wikiTitle")}
         next_num = get_next_number(items)
         articles_needed = max(7, (per_cat_quota + QUESTIONS_PER_ARTICLE - 1) // QUESTIONS_PER_ARTICLE)
-        queue = [t for t in SEED_TOPICS.get(cat_id, []) if t not in existing_titles and t not in skip_titles]
-        if len(queue) < articles_needed and existing_titles:
-            for t in discover_related_topics(meta["name"], existing_titles, skip_titles, articles_needed - len(queue)):
-                if t not in existing_titles and t not in skip_titles and t not in queue:
-                    queue.append(t)
-        target_titles = queue[:articles_needed + 3]
+        avail_seeds = [t for t in SEED_TOPICS.get(cat_id, []) if t not in existing_titles and t not in skip_titles]
+        random.shuffle(avail_seeds)
+        related = discover_related_topics(meta["name"], SEED_TOPICS.get(cat_id, []), existing_titles, skip_titles, 4)
+        queue = avail_seeds[:max(5, articles_needed - 2)] + [t for t in related if t not in avail_seeds] + avail_seeds[max(5, articles_needed - 2):]
+        target_titles = queue[:articles_needed + 4]
         wiki_map, failed_batch = fetch_wiki_batch(target_titles)
         skip_titles.update(failed_batch)
         valid_entries, seen_resolved = [], set(existing_titles)
@@ -254,6 +268,7 @@ def main():
         print(f"=== {meta['name']} (現在{len(items)}問 / {len(valid_entries)}記事から作問) ===")
         if not valid_entries:
             continue
+        new_batch = []
         with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
             future_to_entry = {}
             for raw_t, res_t, extract, img_url, img_name in valid_entries:
@@ -262,15 +277,19 @@ def main():
             for future in as_completed(future_to_entry):
                 res_t, img_url, img_name = future_to_entry[future]
                 for quiz in future.result():
-                    q_id = f"{meta['prefix']}-{next_num:02d}"
-                    entry = {"id": q_id, "category": cat_id, "grade": quiz["grade"], "question": quiz["question"], "choices": quiz["choices"], "answer": quiz["answer"], "explanations": quiz["explanations"], "wikiTitle": res_t}
+                    entry = {"category": cat_id, "grade": quiz["grade"], "question": quiz["question"], "choices": quiz["choices"], "answer": quiz["answer"], "explanations": quiz["explanations"], "wikiTitle": res_t}
                     if img_url and quiz.get("use_image"):
                         entry["imageUrl"] = img_url
-                    items.append(entry)
-                    next_num += 1
-                    total_added += 1
-                    tag = f" [図版:{img_name[:20]}]" if "imageUrl" in entry else ""
-                    print(f"  [Added] {q_id} ({quiz['grade']}){tag}: {res_t}")
+                    new_batch.append((entry, img_name))
+        random.shuffle(new_batch)
+        for entry, img_name in new_batch:
+            q_id = f"{meta['prefix']}-{next_num:02d}"
+            ordered_entry = {"id": q_id, **entry}
+            items.append(ordered_entry)
+            next_num += 1
+            total_added += 1
+            tag = f" [図版:{img_name[:18]}]" if "imageUrl" in ordered_entry else ""
+            print(f"  [Added] {q_id} ({ordered_entry['grade']}){tag}: {ordered_entry['wikiTitle']}")
         save_json(f"data/{cat_id}.json", items)
         save_json(SKIP_CACHE_PATH, sorted(skip_titles))
     print(f"\n完了！所要時間: {round(time.time() - start_time, 1)}秒 / 今回追加: {total_added}問（累計: {current_total + total_added}問）")
