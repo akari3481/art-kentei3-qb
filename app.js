@@ -185,6 +185,32 @@ document.querySelectorAll(".grade-pill").forEach(pill => {
   });
 });
 
+function openLightbox(src) {
+  const box = document.getElementById("imageLightbox");
+  const img = document.getElementById("lightboxImg");
+  if (!box || !img || !src) return;
+  img.src = src;
+  box.classList.remove("hidden");
+}
+
+function closeLightbox() {
+  const box = document.getElementById("imageLightbox");
+  const img = document.getElementById("lightboxImg");
+  box?.classList.add("hidden");
+  if (img) img.src = "";
+}
+
+on("imageLightbox", "click", closeLightbox);
+on("closeLightboxBtn", "click", closeLightbox);
+on("qFigureBox", "click", () => {
+  const src = document.getElementById("qFigureImg")?.src;
+  if (src) openLightbox(src);
+});
+on("wikiThumb", "click", () => {
+  const src = document.getElementById("wikiThumb")?.src;
+  if (src) openLightbox(src);
+});
+
 function startQuiz(list, title, initialIndex = 0) {
   if (!list.length) {
     alert("該当する問題がありません。");
@@ -214,6 +240,24 @@ function renderQuestion() {
   document.getElementById("qCategory").textContent = cat ? cat.name : "";
   updateStatusPill(getStatus(q.id));
   document.getElementById("qText").textContent = q.question;
+
+  // 図版プレビュー窓の制御
+  const figBox = document.getElementById("qFigureBox");
+  const figImg = document.getElementById("qFigureImg");
+  const visualBadge = document.getElementById("qVisualBadge");
+  if (q.imageUrl && figBox && figImg) {
+    figImg.onerror = () => {
+      figBox.classList.add("hidden");
+      visualBadge?.classList.add("hidden");
+    };
+    figImg.src = q.imageUrl;
+    figBox.classList.remove("hidden");
+    visualBadge?.classList.remove("hidden");
+  } else {
+    if (figImg) figImg.src = "";
+    figBox?.classList.add("hidden");
+    visualBadge?.classList.add("hidden");
+  }
 
   const container = document.getElementById("choicesContainer");
   container.innerHTML = "";
@@ -362,7 +406,7 @@ async function loadWikiInfo(title) {
       exintro: "1",
       explaintext: "1",
       exchars: "240",
-      pithumbsize: "200",
+      pithumbsize: "400",
       inprop: "url"
     });
     const res = await fetch(url);
@@ -428,7 +472,8 @@ on("listBtn", "click", () => {
     const m = STATUS_META[getStatus(q.id)];
     const row = document.createElement("div");
     row.className = `modal-item ${idx === currentIndex ? "current" : ""}`;
-    row.innerHTML = `<span>${idx + 1}. [${q.id}] ${q.question.slice(0, 22)}...</span><span style="font-weight:700;color:${m.color}">${m.symbol}</span>`;
+    const imgMark = q.imageUrl ? " [図版]" : "";
+    row.innerHTML = `<span>${idx + 1}. [${q.id}]${imgMark} ${q.question.slice(0, 20)}...</span><span style="font-weight:700;color:${m.color}">${m.symbol}</span>`;
     row.addEventListener("click", () => {
       currentIndex = idx;
       modal?.classList.add("hidden");
@@ -671,12 +716,14 @@ function handleSearchInput() {
     const st = STATUS_META[getStatus(q.id)] || STATUS_META.unseen;
     const item = document.createElement("div");
     item.className = "search-item";
+    const visualTag = q.imageUrl ? `<span class="badge badge-visual">図版</span>` : "";
     item.innerHTML = `
       <div class="search-item-top">
         <div class="badges">
           <span class="q-id">${q.id}</span>
           <span class="badge badge-grade">${q.grade || ""}</span>
           <span class="badge">${catMap[q.category] || ""}</span>
+          ${visualTag}
         </div>
         <span class="status-pill" style="background:${st.color};">${st.label}</span>
       </div>
