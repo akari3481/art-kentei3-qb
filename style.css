@@ -176,6 +176,7 @@ header h1 { font-size: 16px; margin: 0; font-weight: 700; letter-spacing: 0.02em
   color: var(--primary-dark);
 }
 .badge-grade { background: #ede9fe; color: #5b21b6; }
+.badge-visual { background: #fef3c7; color: #92400e; }
 .q-id { font-size: 13px; font-weight: 700; color: var(--muted); }
 .status-pill {
   font-size: 12px;
@@ -185,7 +186,35 @@ header h1 { font-size: 16px; margin: 0; font-weight: 700; letter-spacing: 0.02em
   color: #fff;
   background: var(--unseen);
 }
-.q-text { font-size: 16px; font-weight: 600; margin: 0 0 16px; line-height: 1.7; }
+.q-text { font-size: 16px; font-weight: 600; margin: 0 0 14px; line-height: 1.7; }
+
+/* 図版プレビュー窓（作品の縦横比を保って全体表示） */
+.q-figure {
+  margin: 0 0 16px;
+  padding: 10px;
+  background: #f8fafc;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  text-align: center;
+  cursor: zoom-in;
+}
+.q-figure-img {
+  max-width: 100%;
+  max-height: 270px;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  border-radius: 4px;
+  display: block;
+  margin: 0 auto;
+  background: #ffffff;
+}
+.q-figure-cap {
+  font-size: 11px;
+  color: var(--muted);
+  margin-top: 6px;
+  font-weight: 600;
+}
 
 .choice-row {
   display: flex;
@@ -340,6 +369,7 @@ header h1 { font-size: 16px; margin: 0; font-weight: 700; letter-spacing: 0.02em
   border: 1px solid var(--border);
   flex-shrink: 0;
   background: #e2e8f0;
+  cursor: zoom-in;
 }
 .wiki-extract { margin: 0 0 8px; color: #334155; font-size: 13px; line-height: 1.6; }
 .wiki-link { color: var(--primary); font-weight: 700; text-decoration: none; font-size: 13px; }
@@ -412,6 +442,48 @@ header h1 { font-size: 16px; margin: 0; font-weight: 700; letter-spacing: 0.02em
   font-size: 14px;
 }
 .modal-item.current { background: var(--primary-light); font-weight: 700; }
+
+/* 全画面図版ライトボックス */
+.lightbox-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.92);
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  cursor: zoom-out;
+}
+.lightbox-img {
+  max-width: 96vw;
+  max-height: 82vh;
+  object-fit: contain;
+  border-radius: 6px;
+  box-shadow: 0 8px 30px rgba(0,0,0,0.5);
+}
+.lightbox-close {
+  position: fixed;
+  top: calc(14px + env(safe-area-inset-top));
+  right: 16px;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(255,255,255,0.2);
+  color: #fff;
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+}
+.lightbox-hint {
+  color: #cbd5e1;
+  font-size: 12px;
+  margin-top: 12px;
+}
+
 .backup-row {
   display: flex;
   gap: 8px;
@@ -440,6 +512,7 @@ header h1 { font-size: 16px; margin: 0; font-weight: 700; letter-spacing: 0.02em
   cursor: pointer;
   text-decoration: underline;
 }
+
 /* 画面切り替えタブ・6角形レーダーチャート */
 .view-tabs {
   display: grid;
@@ -523,6 +596,7 @@ header h1 { font-size: 16px; margin: 0; font-weight: 700; letter-spacing: 0.02em
   font-size: 12px;
   color: var(--muted);
 }
+
 /* キーワード検索 */
 .search-box {
   position: relative;
