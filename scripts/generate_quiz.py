@@ -6,8 +6,8 @@ from google.genai import types
 
 MODEL_NAME = "gemini-3.5-flash-lite"
 MAX_WORKERS = 5
-MIN_API_INTERVAL = 1.0
-MAX_RUNTIME_SEC = 270
+MIN_API_INTERVAL = 0.8
+MAX_RUNTIME_SEC = 330
 QUESTIONS_PER_ARTICLE = 3
 MAX_TOTAL_QUESTIONS = 1200
 SKIP_CACHE_PATH = "data/skip_titles.json"
@@ -72,10 +72,10 @@ class QuizItem(BaseModel):
     question: str = Field(description="美術検定の過去問らしい1〜2文の簡潔な問題文")
     choices: list[str] = Field(description="4つの選択肢（4・3級は単語や短い組み合わせ、2級は単語または45字以内の簡潔な1文。必ず4要素）")
     answer: int = Field(description="正解のインデックス番号（0〜3）")
-    explanations: list[str] = Field(description="4つの選択肢それぞれの簡潔な解説文（必ず4要素）")
+    explanations: list[str] = Field(description="4つの選択肢それぞれの正誤理由＋周辺知識を補充する解説文（必ず4要素）")
 
 class QuizBatch(BaseModel):
-    quizzes: list[QuizItem] = Field(description="難易度が段階的に異なる3問のリスト")
+    quizzes: list[QuizItem] = Field(description="本問1問＋周辺知識の類題2問の計3問リスト")
 
 class TopicList(BaseModel):
     topics: list[str] = Field(description="美術検定に出題されうるWikipedia日本語版の正確な記事タイトルのリスト")
@@ -95,7 +95,7 @@ class RateLimiter:
 client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
 rate_limiter = RateLimiter(MIN_API_INTERVAL)
 WIKI_URL = "https://ja.wikipedia.org/w/api.php"
-WIKI_HEADERS = {"User-Agent": "BijutsuKenteiQuizBot/7.1 (OfficialStyle2and3)"}
+WIKI_HEADERS = {"User-Agent": "BijutsuKenteiQuizBot/8.0 (SimilarAndRelatedSet)"}
 
 def fetch_wiki_batch(titles: list[str]) -> tuple[dict[str, tuple[str, str, str]], list[str]]:
     found, failed = {}, []
@@ -156,15 +156,15 @@ def discover_related_topics(category_name: str, existing_titles: set, skip_title
 
 def generate_quiz_bundle(category_name: str, wiki_title: str, wiki_text: str, has_image: bool, num_questions: int) -> list[dict]:
     img_rule = (
-        "【画像あり：図版問題のルール】この記事には図版があります。3問のうち1問は必ず `use_image: true` にし、"
+        "【図版問題の指定】この記事には作品・建築等の画像があります。第1問は必ず `use_image: true` にし、"
         "「画像の作品のテーマはどの物語をもとにしていますか」「画像の作品を描いた画家と同時代に同じ国で活動したのはだれですか」"
-        "「画像の建築物の様式はどれですか」「画像の作品とほぼ同時代に作られた作品はどれですか」「画像の作品に関して正しく述べているものはどれですか」"
-        "のように、図版から作品を特定したうえで周辺知識（出典・様式・顔料・同時代作品・制作背景）を問う2段階問題にしてください。"
-        "※`use_image: true` の問題文には作品名や作者名を書かないこと。残りの問題は `use_image: false` のテキスト問題にする。"
+        "「画像の建築物の様式はどれですか」「画像の作品とほぼ同時代に作られた作品はどれですか」のように、"
+        "図版を見て作品を特定したうえで周辺知識を問う公式過去問形式にしてください（問題文中に作品名や作者名を書かないこと）。"
+        "第2問・第3問は `use_image: false` のテキスト問題にしてください。"
         if has_image else
-        "【画像なし】この記事には図版がないため、すべて `use_image: false` にし、問題文だけで完結する問題を作ってください。"
+        "【図版なし】この記事には画像がないため、すべて `use_image: false` にしてください。"
     )
-    prompt = f"""あなたは「美術検定」の過去問作成委員です。以下のWikipedia記事を根拠に、実際の美術検定3級・2級の公式過去問と同じスタイルで4択問題を{num_questions}問作成してください。
+    prompt = f"""あなたは「美術検定」の過去問作成委員です。以下のWikipedia記事をもとに、**「公式過去問スタイルの本問（第1問）」＋「その周辺知識を問う類題2問（第2問・第3問）」**の計{num_questions}問を作成してください。
 
 【出題分野】{category_name}
 【参照記事タイトル】{wiki_title}
@@ -172,12 +172,15 @@ def generate_quiz_bundle(category_name: str, wiki_title: str, wiki_text: str, ha
 【記事本文】
 {wiki_text}
 
-【公式3級・2級サンプル準拠ルール】
-1. **問題文は1〜2文で短く明快に**（35〜75字程度）。
-2. **第1問（4級または3級）**：基本知識や図版問題（`use_image: true` の場合はここ）。選択肢は「単語」「作品名・作家名」「短い組み合わせ（例：フェイディアス－『ラオコーン』）」のみ（20字以内）。
-3. **第2問（3級または2級）**：様式・技法・用語の意味・比較問題。選択肢は単語または短いフレーズ（25字以内）。
-4. **第3問（2級）**：制作背景・社会的背景・影響関係・人物の功績を問う問題。選択肢は**30〜45字程度の読みやすい1文**にする（論文のような長い説明文にはしない）。
-5. **ネタバレ防止と解説**：`use_image: false` でも「{wiki_title}」自体を正解にする場合は問題文中にその語を含めない。explanationsは4選択肢それぞれの違いを35〜65字で簡潔に解説する。"""
+【作問・解説・類題セットの厳守ルール】
+1. **第1問（公式過去問スタイル・4級または3級）**：
+   - 1〜2文の短い問題文（35〜70字）。選択肢は単語・作品名・短い組み合わせ（20字以内）。
+   - **解説（explanations）で周辺知識を補充**：4選択肢それぞれについて、正誤理由に加えて「制作年代・様式・同時代作家・関連技法・影響関係」などの周辺知識を45〜75字で分かりやすく書き込む。
+2. **第2問（周辺知識の類題①・3級または2級）**：
+   - 第1問の解説で補充した周辺知識（同時代の他作家との比較、様式の特徴、技法の共通点、所蔵館など）を切り口を変えて問う**類題**にする。選択肢は単語または25字以内の短いフレーズ。
+3. **第3問（実践応用類題②・2級または1級）**：
+   - 公式2級サンプル問題のような、制作背景・社会的背景・芸術運動の意義・展示や制度を問う応用**類題**。選択肢は単語または30〜45字程度の読みやすい1文。
+4. **ネタバレ防止**：`use_image: false` の問題でも「{wiki_title}」自体を正解にする場合は問題文中にその語を含めない。"""
     for attempt in range(3):
         try:
             rate_limiter.wait()
@@ -211,15 +214,21 @@ def save_json(path: str, data):
 def main():
     start_time = time.time()
     batch_size = int(os.environ.get("BATCH_SIZE", "120"))
+    reset_data = os.environ.get("RESET_DATA", "false").lower() == "true"
     os.makedirs("data", exist_ok=True)
-    cat_items = {cat_id: load_json(f"data/{cat_id}.json", []) for cat_id in CATEGORY_META}
+    if reset_data:
+        print("[Reset] 既存の問題データとスキップ履歴をクリーンアップして新規作成します。")
+        cat_items = {cat_id: [] for cat_id in CATEGORY_META}
+        skip_titles = set()
+    else:
+        cat_items = {cat_id: load_json(f"data/{cat_id}.json", []) for cat_id in CATEGORY_META}
+        skip_titles = set(load_json(SKIP_CACHE_PATH, []))
     current_total = sum(len(v) for v in cat_items.values())
     if current_total >= MAX_TOTAL_QUESTIONS:
         print(f"現在の問題数（{current_total}問）が上限目標（{MAX_TOTAL_QUESTIONS}問）に達しているため終了します。")
         return
     sorted_cats = sorted(CATEGORY_META.keys(), key=lambda c: len(cat_items[c]))
     per_cat_quota = max(3, batch_size // len(CATEGORY_META))
-    skip_titles = set(load_json(SKIP_CACHE_PATH, []))
     total_added = 0
     for cat_id in sorted_cats:
         if time.time() - start_time > MAX_RUNTIME_SEC or current_total + total_added >= MAX_TOTAL_QUESTIONS:
@@ -245,6 +254,7 @@ def main():
                 break
         print(f"=== {meta['name']} (現在{len(items)}問 / {len(valid_entries)}記事から作問) ===")
         if not valid_entries:
+            save_json(f"data/{cat_id}.json", items)
             continue
         with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
             future_to_entry = {}
