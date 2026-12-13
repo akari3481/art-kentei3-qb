@@ -4,10 +4,11 @@ from pydantic import BaseModel, Field
 from google import genai
 from google.genai import types
 
-SCRIPT_VERSION = "v13.0"
+SCRIPT_VERSION = "v14.0"
 MODEL_NAME = "gemini-3.5-flash-lite"
-MAX_WORKERS = 5
+MAX_WORKERS = 3
 MIN_API_INTERVAL = 0.8
+MIN_WIKI_INTERVAL = 0.35
 MAX_RUNTIME_SEC = 330
 ARTICLES_PER_CALL = 4
 QUESTIONS_PER_ARTICLE = 3
@@ -23,7 +24,6 @@ CATEGORY_META = {
     "practice": {"prefix": "P", "name": "実践問題（国内外の主要美術館・学芸員の仕事・文化財制度・芸術祭）"},
 }
 
-# パブリックドメイン画像を取得する対象と検索クエリ: (優先ソース, 英語検索クエリ, 作品・建築の説明)
 VISUAL_ARTWORK_SOURCES = {
     # 西洋美術史
     "パルテノン神殿": ("commons", "Parthenon Athens Acropolis", "アテネのパルテノン神殿"),
@@ -192,8 +192,9 @@ class RateLimiter:
             self.last_call = time.monotonic()
 
 client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
-rate_limiter = RateLimiter(MIN_API_INTERVAL)
-HTTP_HEADERS = {"User-Agent": "BijutsuKenteiQuizBot/13.0 (PublicDomainOpenAccess)"}
+gemini_limiter = RateLimiter(MIN_API_INTERVAL)
+wiki_limiter = RateLimiter(MIN_WIKI_INTERVAL)
+HTTP_HEADERS = {"User-Agent": "BijutsuKenteiQuizBot/14.0 (RateLimitedOpenAccess)"}
 JA_WIKI_URL = "https://ja.wikipedia.org/w/api.php"
 COMMONS_URL = "https://commons.wikimedia.org/w/api.php"
 MET_SEARCH_URL = "https://collectionapi.metmuseum.org/public/collection/v1/search"
@@ -202,6 +203,23 @@ AIC_SEARCH_URL = "https://api.artic.edu/api/v1/artworks/search"
 
 BAD_FILE_WORDS = [".svg", ".pdf", ".tif", "icon", "logo", "flag_of", "map", "location", "signature", "grave", "tomb", "plaque", "stamp", "coin", "plan", "diagram", "portrait"]
 
+def safe_get(url: str, params: dict | None = None, timeout: int = 15):
+    for attempt in range(2):
+        wiki_limiter.wait()
+        try:
+            res = requests.get(url, headers=HTTP_HEADERS, params=params, timeout=timeout)
+            if res.status_code in (429, 503):
+                print(f"[HTTP {res.status_code}] 待機して再試行します: {url}")
+                time.sleep(3 * (attempt + 1))
+                continue
+            res.raise_for_status()
+            return res
+        except Exception as e:
+            if attempt == 1:
+                print(f"[HTTP Error] {e}")
+            time.sleep(1.5)
+    return None
+
 def fetch_commons_image(query: str) -> tuple[str, str]:
     params = {
         "action": "query", "format": "json", "formatversion": "2",
@@ -209,51 +227,43 @@ def fetch_commons_image(query: str) -> tuple[str, str]:
         "gsrnamespace": "6", "gsrlimit": "6",
         "prop": "imageinfo", "iiprop": "url|extmetadata", "iiurlwidth": "640"
     }
-    try:
-        res = requests.get(COMMONS_URL, headers=HTTP_HEADERS, params=params, timeout=15)
-        res.raise_for_status()
-        pages = sorted(res.json().get("query", {}).get("pages", []), key=lambda x: x.get("index", 999))
-        for p in pages:
-            title_l = p.get("title", "").lower()
-            if any(w in title_l for w in BAD_FILE_WORDS):
-                continue
-            ii_list = p.get("imageinfo", [])
-            if not ii_list:
-                continue
-            ii = ii_list[0]
-            thumb = ii.get("thumburl") or ii.get("url", "")
-            lic = ii.get("extmetadata", {}).get("LicenseShortName", {}).get("value", "").lower()
-            if thumb and (not lic or any(k in lic for k in ["public domain", "pd", "cc"])):
-                return thumb, "Wikimedia Commons"
-    except Exception:
-        pass
+    res = safe_get(COMMONS_URL, params=params)
+    if not res:
+        return "", ""
+    pages = sorted(res.json().get("query", {}).get("pages", []), key=lambda x: x.get("index", 999))
+    for p in pages:
+        title_l = p.get("title", "").lower()
+        if any(w in title_l for w in BAD_FILE_WORDS):
+            continue
+        ii_list = p.get("imageinfo", [])
+        if not ii_list:
+            continue
+        ii = ii_list[0]
+        thumb = ii.get("thumburl") or ii.get("url", "")
+        lic = ii.get("extmetadata", {}).get("LicenseShortName", {}).get("value", "").lower()
+        if thumb and (not lic or any(k in lic for k in ["public domain", "pd", "cc"])):
+            return thumb, "Wikimedia Commons"
     return "", ""
 
 def fetch_met_image(query: str) -> tuple[str, str]:
-    try:
-        res = requests.get(MET_SEARCH_URL, headers=HTTP_HEADERS, params={"q": query, "isPublicDomain": "true", "hasImages": "true"}, timeout=15)
-        res.raise_for_status()
-        obj_ids = (res.json().get("objectIDs") or [])[:4]
+    res = safe_get(MET_SEARCH_URL, params={"q": query, "isPublicDomain": "true", "hasImages": "true"})
+    if res:
+        obj_ids = (res.json().get("objectIDs") or [])[:3]
         for oid in obj_ids:
-            obj_res = requests.get(f"{MET_OBJ_URL}/{oid}", headers=HTTP_HEADERS, timeout=12)
-            if obj_res.status_code == 200:
+            obj_res = safe_get(f"{MET_OBJ_URL}/{oid}", timeout=12)
+            if obj_res:
                 data = obj_res.json()
                 if data.get("isPublicDomain") and data.get("primaryImageSmall"):
                     return data["primaryImageSmall"], "The Metropolitan Museum of Art (Public Domain)"
-    except Exception:
-        pass
     return fetch_commons_image(query)
 
 def fetch_aic_image(query: str) -> tuple[str, str]:
-    try:
-        params = {"q": query, "query[term][is_public_domain]": "true", "fields": "id,title,is_public_domain,image_id", "limit": "5"}
-        res = requests.get(AIC_SEARCH_URL, headers=HTTP_HEADERS, params=params, timeout=15)
-        res.raise_for_status()
+    params = {"q": query, "query[term][is_public_domain]": "true", "fields": "id,title,is_public_domain,image_id", "limit": "5"}
+    res = safe_get(AIC_SEARCH_URL, params=params)
+    if res:
         for item in res.json().get("data", []):
             if item.get("is_public_domain") and item.get("image_id"):
                 return f"https://www.artic.edu/iiif/2/{item['image_id']}/full/843,/0/default.jpg", "Art Institute of Chicago (Public Domain)"
-    except Exception:
-        pass
     return fetch_commons_image(query)
 
 def fetch_verified_artwork_image(raw_title: str, resolved_title: str) -> tuple[str, str, str]:
@@ -269,41 +279,39 @@ def fetch_verified_artwork_image(raw_title: str, resolved_title: str) -> tuple[s
         img_url, credit = fetch_commons_image(query)
     return (img_url, credit, caption) if img_url else ("", "", "")
 
-def fetch_single_article_and_image(raw_title: str) -> tuple[str, str, str, str, str, str] | None:
+def fetch_single_article_and_image(raw_title: str) -> tuple[str, tuple | None]:
     params = {"action": "query", "format": "json", "formatversion": "2", "redirects": "1", "titles": raw_title, "prop": "extracts", "explaintext": "1", "exchars": "2200"}
-    try:
-        res = requests.get(JA_WIKI_URL, headers=HTTP_HEADERS, params=params, timeout=15)
-        res.raise_for_status()
-        pages = res.json().get("query", {}).get("pages", [])
-        if not pages:
-            return None
-        p = pages[0]
-        extract = p.get("extract", "")
-        if p.get("missing") or len(extract) < 150 or "曖昧さ回避" in extract[:150]:
-            return None
-        resolved_title = p["title"]
-        img_url, img_credit, img_caption = fetch_verified_artwork_image(raw_title, resolved_title)
-        return (raw_title, resolved_title, extract, img_url, img_credit, img_caption)
-    except Exception:
-        return None
+    res = safe_get(JA_WIKI_URL, params=params)
+    if not res:
+        return ("error", None)
+    pages = res.json().get("query", {}).get("pages", [])
+    if not pages:
+        return ("missing", None)
+    p = pages[0]
+    extract = p.get("extract", "")
+    if p.get("missing") or len(extract) < 150 or "曖昧さ回避" in extract[:150]:
+        return ("missing", None)
+    resolved_title = p["title"]
+    img_url, img_credit, img_caption = fetch_verified_artwork_image(raw_title, resolved_title)
+    return ("ok", (raw_title, resolved_title, extract, img_url, img_credit, img_caption))
 
-def fetch_articles_parallel(titles: list[str], needed: int, existing_titles: set) -> tuple[list[tuple[str, str, str, str, str, str]], list[str]]:
-    valid, failed, seen = [], [], set(existing_titles)
-    for i in range(0, len(titles), 10):
+def fetch_articles_parallel(titles: list[str], needed: int, existing_titles: set) -> tuple[list[tuple], list[str]]:
+    valid, missing_list, seen = [], [], set(existing_titles)
+    for i in range(0, len(titles), 6):
         if len(valid) >= needed:
             break
-        chunk = titles[i:i + 10]
+        chunk = titles[i:i + 6]
         with ThreadPoolExecutor(max_workers=MAX_WORKERS) as ex:
             results = dict(zip(chunk, ex.map(fetch_single_article_and_image, chunk)))
         for raw_t in chunk:
-            item = results.get(raw_t)
-            if item:
+            status, item = results.get(raw_t, ("error", None))
+            if status == "ok" and item:
                 if item[1] not in seen and len(valid) < needed:
                     valid.append(item)
                     seen.add(item[1])
-            else:
-                failed.append(raw_t)
-    return valid, failed
+            elif status == "missing":
+                missing_list.append(raw_t)
+    return valid, missing_list
 
 def pick_stratified(pool: list[str], count: int) -> list[str]:
     if len(pool) <= count:
@@ -324,26 +332,25 @@ def discover_related_topics(category_name: str, seed_pool: list[str], existing_t
     base_titles = list(existing_titles) if existing_titles else seed_pool
     if not base_titles:
         return []
-    sample_titles = random.sample(base_titles, min(6, len(base_titles)))
-    raw_links = set()
-    try:
-        res = requests.get(JA_WIKI_URL, headers=HTTP_HEADERS, params={"action": "query", "format": "json", "formatversion": "2", "titles": "|".join(sample_titles), "prop": "links", "plnamespace": "0", "pllimit": "50"}, timeout=15)
-        for p in res.json().get("query", {}).get("pages", []):
-            for link in p.get("links", []):
-                lt = link.get("title", "")
-                if lt and lt not in existing_titles and lt not in skip_titles and not any(x in lt for x in ["年", "世紀", "一覧", "月", "日", "Category:"]):
-                    raw_links.add(lt)
-    except Exception:
+    sample_titles = random.sample(base_titles, min(5, len(base_titles)))
+    res = safe_get(JA_WIKI_URL, params={"action": "query", "format": "json", "formatversion": "2", "titles": "|".join(sample_titles), "prop": "links", "plnamespace": "0", "pllimit": "50"})
+    if not res:
         return []
+    raw_links = set()
+    for p in res.json().get("query", {}).get("pages", []):
+        for link in p.get("links", []):
+            lt = link.get("title", "")
+            if lt and lt not in existing_titles and lt not in skip_titles and not any(x in lt for x in ["年", "世紀", "一覧", "月", "日", "Category:"]):
+                raw_links.add(lt)
     if not raw_links:
         return []
-    candidates = random.sample(list(raw_links), min(70, len(raw_links)))
-    target_num = min(20, max(8, count_needed * 2))
+    candidates = random.sample(list(raw_links), min(60, len(raw_links)))
+    target_num = min(15, max(6, count_needed * 2))
     prompt = f"以下のWikipedia記事タイトル候補から、美術検定公式テキストの出題範囲「{category_name}」の重要な作品・作家・流派・技法・美術館を最大{target_num}個選んでください（映画・小説・無関係な人物は除外）。\n候補: {', '.join(candidates)}"
     try:
-        rate_limiter.wait()
-        res = client.models.generate_content(model=MODEL_NAME, contents=prompt, config=types.GenerateContentConfig(response_mime_type="application/json", response_schema=TopicList, temperature=0.25))
-        return json.loads(res.text).get("topics", [])
+        gemini_limiter.wait()
+        g_res = client.models.generate_content(model=MODEL_NAME, contents=prompt, config=types.GenerateContentConfig(response_mime_type="application/json", response_schema=TopicList, temperature=0.25))
+        return json.loads(g_res.text).get("topics", [])
     except Exception as e:
         print(f"[Discover Error] {e}")
         return []
@@ -375,7 +382,7 @@ def generate_multi_article_bundle(category_name: str, entries: list[tuple[str, s
 
     for attempt in range(3):
         try:
-            rate_limiter.wait()
+            gemini_limiter.wait()
             response = client.models.generate_content(
                 model=MODEL_NAME,
                 contents=prompt,
@@ -413,7 +420,7 @@ def save_json(path: str, data):
 
 def main():
     start_time = time.time()
-    batch_size = max(120, int(os.environ.get("BATCH_SIZE") or "216"))
+    batch_size = max(120, int(os.environ.get("BATCH_SIZE") or "120"))
     reset_data = os.environ.get("RESET_DATA", "false").lower() == "true"
     os.makedirs("data", exist_ok=True)
     all_seed_set = {t for ts in SEED_TOPICS.values() for t in ts}
@@ -434,7 +441,7 @@ def main():
         return
 
     sorted_cats = sorted(CATEGORY_META.keys(), key=lambda c: len(cat_items[c]))
-    per_cat_quota = max(36, batch_size // len(CATEGORY_META))
+    per_cat_quota = max(21, batch_size // len(CATEGORY_META))
     total_added = 0
 
     for cat_id in sorted_cats:
@@ -443,16 +450,16 @@ def main():
         meta, items = CATEGORY_META[cat_id], cat_items[cat_id]
         existing_titles = {item.get("wikiTitle") for item in items if item.get("wikiTitle")}
         next_num = get_next_number(items)
-        articles_needed = max(12, (per_cat_quota + QUESTIONS_PER_ARTICLE - 1) // QUESTIONS_PER_ARTICLE)
+        articles_needed = max(7, (per_cat_quota + QUESTIONS_PER_ARTICLE - 1) // QUESTIONS_PER_ARTICLE)
 
         avail_seeds = [t for t in SEED_TOPICS.get(cat_id, []) if t not in existing_titles and t not in skip_titles]
         queue = pick_stratified(avail_seeds, articles_needed)
-        if len(queue) < articles_needed + 4:
+        if len(queue) < articles_needed + 3:
             related = discover_related_topics(meta["name"], SEED_TOPICS.get(cat_id, []), existing_titles, skip_titles, articles_needed)
             queue += [t for t in related if t not in queue]
 
-        valid_entries, failed_batch = fetch_articles_parallel(queue[:articles_needed + 8], articles_needed, existing_titles)
-        skip_titles.update(failed_batch)
+        valid_entries, missing_batch = fetch_articles_parallel(queue[:articles_needed + 5], articles_needed, existing_titles)
+        skip_titles.update(missing_batch)
         print(f"=== {meta['name']} (現在{len(items)}問 / {len(valid_entries)}記事を{ARTICLES_PER_CALL}記事ずつ一括作問) ===")
         if not valid_entries:
             save_json(f"data/{cat_id}.json", items)
