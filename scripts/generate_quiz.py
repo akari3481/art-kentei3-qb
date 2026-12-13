@@ -68,7 +68,7 @@ SEED_TOPICS = {
 
 class QuizItem(BaseModel):
     grade: str = Field(description="「4級」「3級」「2級」「1級」のいずれか1つ")
-    use_image: bool = Field(description="添付画像ファイル名が設問の絵画・彫刻・建築そのものである場合のみTrue、それ以外は必ずFalse")
+    use_image: bool = Field(description="記事自体が作品・建築物であり、かつ添付画像がその作品・建築物である場合のみTrue。人物記事や無関係画像の場合は必ずFalse")
     question: str = Field(description="美術検定の過去問らしい1〜2文の簡潔な問題文")
     choices: list[str] = Field(description="4つの選択肢（4・3級は単語や短い組み合わせ、2級は単語または45字以内の簡潔な1文。必ず4要素）")
     answer: int = Field(description="正解のインデックス番号（0〜3）")
@@ -95,11 +95,11 @@ class RateLimiter:
 client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
 rate_limiter = RateLimiter(MIN_API_INTERVAL)
 WIKI_URL = "https://ja.wikipedia.org/w/api.php"
-WIKI_HEADERS = {"User-Agent": "BijutsuKenteiQuizBot/8.1 (ImageFilenameVerified)"}
+WIKI_HEADERS = {"User-Agent": "BijutsuKenteiQuizBot/8.2 (NoPortraitVisuals)"}
 
-BAD_IMG_WORDS = [".svg", "icon", "logo", "flag_of", "commons-", "map", "location", "signature", "grave", "tomb", "plaque", "eskolak", "escuela", "street", "station"]
+BAD_IMG_WORDS = [".svg", "icon", "logo", "flag_of", "commons-", "map", "location", "signature", "grave", "tomb", "plaque", "eskolak", "escuela", "street", "station", "portrait"]
 
-def fetch_wiki_batch(titles: list[str]) -> tuple[dict[str, tuple[str, str, str, str]], list[str]]:
+def fetch_wiki_batch(titles: list[str]) -> tuple[dict[str, tuple[str, str, str]], list[str]]:
     found, failed = {}, []
     for i in range(0, len(titles), 20):
         chunk = titles[i:i + 20]
@@ -162,10 +162,10 @@ def generate_quiz_bundle(category_name: str, wiki_title: str, wiki_text: str, im
     if img_name:
         img_rule = (
             f"【添付候補の画像ファイル名】{img_name}\n"
-            "【図版判定の厳格ルール（重要）】\n"
-            "・上記の画像ファイル名が、設問で問う**絵画・彫刻・工芸品・歴史的建築物そのものの写真**（例：Mona_Lisa, Hokusai_Great_Wave, Parthenon, Horyuji など）であると明確に判断できる場合のみ、第1問を `use_image: true` にしてください。\n"
-            "・ピカソ・ダリ・ウォーホル・草間彌生など著作権保護期間内の現代作品や、ファイル名が「町の風景・学校・美術館の外観・作家の肖像写真・無関係な写真」である場合は、**絶対に `use_image: true` にせず、全問 `use_image: false` のテキスト問題**にしてください。\n"
-            "・`use_image: true` にする場合は、画像の対象に合わせて「画像の絵画を描いた〜」「画像の建築物の様式は〜」「画像の彫刻について〜」のように表現し、問題文に作品名・建物名を書かないこと。"
+            "【図版判定の絶対ルール】\n"
+            f"1. **人物記事の図版禁止**：参照記事タイトル「{wiki_title}」が**人物（画家・彫刻家・建築家・工芸家・評論家など）の記事である場合、Wikipediaのメイン画像は作品ではなく『本人の顔写真』になるため、全問必ず `use_image: false` にしてください。**\n"
+            f"2. **作品・建築記事のみ許可**：「{wiki_title}」が**特定の作品名（絵画・彫刻・工芸品）または建築物・美術館名**の記事であり、かつ画像ファイル名「{img_name}」がその作品・建築物そのものの写真（例：Uffizi, Mona_Lisa, Hokusai, Horyuji, Parthenon 等）である場合のみ、第1問を `use_image: true` にしてください。\n"
+            "3. `use_image: true` にする場合は「次の画像の建築物を設計した〜」「画像の作品を描いた画家と同時代に〜」のように表現し、問題文に作品名・建物名を書かないこと。"
         )
     else:
         img_rule = "【図版なし】この記事には適切な画像がないため、全問 `use_image: false` のテキスト問題にしてください。"
