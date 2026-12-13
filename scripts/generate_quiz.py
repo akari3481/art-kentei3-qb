@@ -4,6 +4,7 @@ from pydantic import BaseModel, Field
 from google import genai
 from google.genai import types
 
+MODEL_NAME = "gemini-3.5-flash-lite"
 MAX_WORKERS = 5
 MIN_API_INTERVAL = 1.0
 MAX_RUNTIME_SEC = 270
@@ -93,7 +94,7 @@ class RateLimiter:
 client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
 rate_limiter = RateLimiter(MIN_API_INTERVAL)
 WIKI_URL = "https://ja.wikipedia.org/w/api.php"
-WIKI_HEADERS = {"User-Agent": "BijutsuKenteiQuizBot/5.0 (GitHub Actions MultiBatch)"}
+WIKI_HEADERS = {"User-Agent": "BijutsuKenteiQuizBot/5.1 (GitHub Actions MultiBatch)"}
 
 def fetch_wiki_batch(titles: list[str]) -> tuple[dict[str, tuple[str, str]], list[str]]:
     found, failed = {}, []
@@ -141,7 +142,7 @@ def discover_related_topics(category_name: str, existing_titles: set, skip_title
     prompt = f"以下のWikipedia記事タイトル候補から、「{category_name}」の美術検定（1級〜4級）の学習範囲を広げる項目を最大{target_num}個選んでください。単なる作家名の羅列に偏らず、美術様式・芸術運動・思想・美学理論・図像学・建築・写真史・デザイン・工芸技法・画材・保存修復・美術館制度・パトロン史などの周辺知識を優先抽出してください。\n候補: {', '.join(candidates)}"
     try:
         rate_limiter.wait()
-        res = client.models.generate_content(model="gemini-2.5-flash", contents=prompt, config=types.GenerateContentConfig(response_mime_type="application/json", response_schema=TopicList, temperature=0.25))
+        res = client.models.generate_content(model=MODEL_NAME, contents=prompt, config=types.GenerateContentConfig(response_mime_type="application/json", response_schema=TopicList, temperature=0.25))
         return json.loads(res.text).get("topics", [])
     except Exception as e:
         print(f"[Discover Error] {e}")
@@ -165,12 +166,15 @@ def generate_quiz_bundle(category_name: str, wiki_title: str, wiki_text: str, an
     for attempt in range(3):
         try:
             rate_limiter.wait()
-            response = client.models.generate_content(model="gemini-2.5-flash", contents=prompt, config=types.GenerateContentConfig(response_mime_type="application/json", response_schema=QuizBatch, temperature=0.45))
+            response = client.models.generate_content(model=MODEL_NAME, contents=prompt, config=types.GenerateContentConfig(response_mime_type="application/json", response_schema=QuizBatch, temperature=0.45))
             data = json.loads(response.text)
             valid = [q for q in data.get("quizzes", []) if len(q.get("choices", [])) == 4 and len(q.get("explanations", [])) == 4]
             if valid:
                 return valid
         except Exception as e:
+            err_msg = str(e)
+            if "404" in err_msg or "API_KEY_INVALID" in err_msg:
+                raise RuntimeError(f"致命的APIエラー: {err_msg}") from e
             print(f"[Retry {attempt + 1}/3] {wiki_title}: {e}")
             time.sleep(6 * (attempt + 1))
     return []
