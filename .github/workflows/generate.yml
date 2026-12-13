@@ -4,9 +4,14 @@ on:
   workflow_dispatch:
     inputs:
       batch_size:
-        description: '1回で追加する問題数（目安: 120〜180）'
+        description: '1回で追加する問題数（目安: 120）'
         required: true
         default: '120'
+      reset_data:
+        description: '既存の問題データをリセットしてから新規作成する'
+        type: boolean
+        required: false
+        default: false
   schedule:
     # 6時間ごとに自動実行し、1,200問に達するまで自動で問題を追加
     - cron: '15 */6 * * *'
@@ -33,13 +38,14 @@ jobs:
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           BATCH_SIZE: ${{ github.event.inputs.batch_size || '120' }}
+          RESET_DATA: ${{ github.event.inputs.reset_data || 'false' }}
         run: python scripts/generate_quiz.py
 
       - name: Commit and push updated JSON
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/*.json
-          git diff --staged --quiet || git commit -m "Add generated quiz questions"
+          git add -A data/
+          git diff --staged --quiet || git commit -m "Update generated quiz questions"
           git pull --rebase
           git push
