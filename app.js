@@ -158,6 +158,10 @@ function renderHome() {
     item.addEventListener("click", () => startQuiz(qs, cat.name));
     catListEl.appendChild(item);
   });
+  　    catListEl.appendChild(item);
+  });
+  renderStatsView(pool);
+}
 }
 
 document.querySelectorAll(".grade-pill").forEach(pill => {
@@ -475,5 +479,135 @@ document.getElementById("resetProgressBtn").addEventListener("click", () => {
     renderHome();
   }
 });
+// ===== 6角形レーダーチャート＆学習記録画面 =====
+const SHORT_NAMES = {
+  western: "西洋美術史",
+  japanese: "日本美術史",
+  modern: "現代美術",
+  craft: "工芸・デザイン・東洋",
+  basics: "美術の基本",
+  practice: "実践問題"
+};
 
+function renderStatsView(pool) {
+  const totalCounts = calcCounts(pool);
+  const overallMastered = totalCounts.perfect + totalCounts.correct;
+  const overallPct = pool.length ? Math.round((overallMastered / pool.length) * 100) : 0;
+  document.getElementById("statsMasteryRate").textContent = `定着率 ${overallPct}%（${overallMastered}/${pool.length}問）`;
+
+  const stats = CATEGORIES.map(cat => {
+    const qs = pool.filter(q => q.category === cat.id);
+    const c = calcCounts(qs);
+    const total = qs.length;
+    const mastered = c.perfect + c.correct;
+    const attempted = total - c.unseen;
+    return {
+      id: cat.id,
+      name: cat.name,
+      shortName: SHORT_NAMES[cat.id] || cat.name,
+      total,
+      counts: c,
+      masteryRate: total ? mastered / total : 0,
+      attemptRate: total ? attempted / total : 0
+    };
+  });
+
+  // SVG 6角形レーダーチャート生成
+  const cx = 170, cy = 148, maxR = 84;
+  const angles = stats.map((_, i) => (-90 + i * 60) * Math.PI / 180);
+  const pt = (r, idx) => [
+    (cx + r * Math.cos(angles[idx])).toFixed(1),
+    (cy + r * Math.sin(angles[idx])).toFixed(1)
+  ];
+
+  // 20%刻みの6角形グリッド線
+  const gridPolygons = [0.2, 0.4, 0.6, 0.8, 1.0].map(level => {
+    const pts = angles.map((_, i) => pt(maxR * level, i).join(",")).join(" ");
+    const stroke = level === 1.0 ? "#94a3b8" : "#e2e8f0";
+    return `<polygon points="${pts}" fill="none" stroke="${stroke}" stroke-width="1"/>`;
+  }).join("");
+
+  // 中心からの6本の軸線
+  const axisLines = angles.map((_, i) => {
+    const [x, y] = pt(maxR, i);
+    return `<line x1="${cx}" y1="${cy}" x2="${x}" y2="${y}" stroke="#e2e8f0" stroke-width="1"/>`;
+  }).join("");
+
+  // 演習率ポリゴン（外側・薄青）
+  const attemptPts = stats.map((s, i) => pt(maxR * s.attemptRate, i).join(",")).join(" ");
+  // 定着率ポリゴン（内側・濃青）
+  const masteryPts = stats.map((s, i) => pt(maxR * s.masteryRate, i).join(",")).join(" ");
+
+  // 頂点ドット
+  const dots = stats.map((s, i) => {
+    const [x, y] = pt(maxR * s.masteryRate, i);
+    return `<circle cx="${x}" cy="${y}" r="3.5" fill="#0077c2"/>`;
+  }).join("");
+
+  // 6頂点のジャンル名＆パーセントラベル
+  const labels = stats.map((s, i) => {
+    const labelR = maxR + 16;
+    const [x, y] = pt(labelR, i);
+    const pct = Math.round(s.masteryRate * 100);
+    let anchor = "middle";
+    let dy = 0;
+    if (i === 0) dy = -8;
+    else if (i === 3) dy = 12;
+    else if (i === 1 || i === 2) anchor = "start";
+    else anchor = "end";
+
+    return `
+      <text x="${x}" y="${Number(y) + dy}" text-anchor="${anchor}" font-size="11" font-weight="700" fill="#1f2937">${s.shortName}</text>
+      <text x="${x}" y="${Number(y) + dy + 13}" text-anchor="${anchor}" font-size="11" font-weight="700" fill="#0077c2">${pct}%</text>
+    `;
+  }).join("");
+
+  document.getElementById("radarChartBox").innerHTML = `
+    <svg viewBox="0 0 340 296" role="img" aria-label="ジャンル別6角形レーダーチャート">
+      ${gridPolygons}
+      ${axisLines}
+      <polygon points="${attemptPts}" fill="rgba(2, 132, 199, 0.14)" stroke="#38bdf8" stroke-width="1.5" stroke-dasharray="3 2"/>
+      <polygon points="${masteryPts}" fill="rgba(0, 119, 194, 0.38)" stroke="#0077c2" stroke-width="2"/>
+      ${dots}
+      ${labels}
+    </svg>
+  `;
+
+  // ジャンル別詳細リスト
+  const detailEl = document.getElementById("statsDetailList");
+  detailEl.innerHTML = "";
+  stats.forEach(s => {
+    const pct = Math.round(s.masteryRate * 100);
+    const card = document.createElement("div");
+    card.className = "stat-detail-card";
+    card.innerHTML = `
+      <div class="stat-detail-top">
+        <span>${s.name}</span>
+        <span style="color:var(--primary);">${pct}%（${s.counts.perfect + s.counts.correct}/${s.total}問）</span>
+      </div>
+      <div class="stat-detail-nums">
+        <span>◎ ${s.counts.perfect}</span>
+        <span>○ ${s.counts.correct}</span>
+        <span>△ ${s.counts.review}</span>
+        <span>× ${s.counts.wrong}</span>
+        <span>未 ${s.counts.unseen}</span>
+      </div>
+    `;
+    detailEl.appendChild(card);
+  });
+}
+
+document.getElementById("tabPracticeBtn").addEventListener("click", () => {
+  document.getElementById("tabPracticeBtn").classList.add("active");
+  document.getElementById("tabStatsBtn").classList.remove("active");
+  document.getElementById("practiceTabContent").classList.remove("hidden");
+  document.getElementById("statsTabContent").classList.add("hidden");
+});
+
+document.getElementById("tabStatsBtn").addEventListener("click", () => {
+  document.getElementById("tabStatsBtn").classList.add("active");
+  document.getElementById("tabPracticeBtn").classList.remove("active");
+  document.getElementById("statsTabContent").classList.remove("hidden");
+  document.getElementById("practiceTabContent").classList.add("hidden");
+});
 loadAllQuestions();
