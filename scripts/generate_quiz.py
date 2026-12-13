@@ -4,11 +4,12 @@ from pydantic import BaseModel, Field
 from google import genai
 from google.genai import types
 
-SCRIPT_VERSION = "v10.0"
+SCRIPT_VERSION = "v13.0"
 MODEL_NAME = "gemini-3.5-flash-lite"
 MAX_WORKERS = 5
 MIN_API_INTERVAL = 0.8
 MAX_RUNTIME_SEC = 330
+ARTICLES_PER_CALL = 4
 QUESTIONS_PER_ARTICLE = 3
 MAX_TOTAL_QUESTIONS = 1500
 SKIP_CACHE_PATH = "data/skip_titles.json"
@@ -20,6 +21,90 @@ CATEGORY_META = {
     "craft":    {"prefix": "C", "name": "工芸・デザイン・東洋美術（近代デザイン・建築・日本の工芸・アジア美術）"},
     "basics":   {"prefix": "B", "name": "美術の基本（絵画技法・版画・色彩の基本・画材・表装・保存）"},
     "practice": {"prefix": "P", "name": "実践問題（国内外の主要美術館・学芸員の仕事・文化財制度・芸術祭）"},
+}
+
+# パブリックドメイン画像を取得する対象と検索クエリ: (優先ソース, 英語検索クエリ, 作品・建築の説明)
+VISUAL_ARTWORK_SOURCES = {
+    # 西洋美術史
+    "パルテノン神殿": ("commons", "Parthenon Athens Acropolis", "アテネのパルテノン神殿"),
+    "ミロのヴィーナス": ("commons", "Venus de Milo Louvre", "彫刻《ミロのヴィーナス》"),
+    "ラオコーン像": ("commons", "Laocoon and His Sons Vatican", "彫刻《ラオコーン像》"),
+    "シャルトル大聖堂": ("commons", "Chartres Cathedral facade", "シャルトル大聖堂"),
+    "モナ・リザ": ("commons", "Mona Lisa Leonardo da Vinci", "レオナルド・ダ・ヴィンチ《モナ・リザ》"),
+    "最後の晩餐": ("commons", "The Last Supper Leonardo da Vinci", "レオナルド・ダ・ヴィンチ《最後の晩餐》"),
+    "ヴィーナスの誕生": ("commons", "The Birth of Venus Botticelli", "サンドロ・ボッティチェリ《ヴィーナスの誕生》"),
+    "アテネの学堂": ("commons", "The School of Athens Raphael", "ラファエロ《アテネの学堂》"),
+    "ダビデ像": ("commons", "Michelangelo's David Florence", "ミケランジェロ《ダビデ像》"),
+    "サンタ・マリア・デル・フィオーレ大聖堂": ("commons", "Florence Cathedral Duomo Brunelleschi", "サンタ・マリア・デル・フィオーレ大聖堂"),
+    "夜警": ("commons", "The Night Watch Rembrandt", "レンブラント《夜警》"),
+    "真珠の耳飾りの少女": ("commons", "Girl with a Pearl Earring Vermeer", "ヨハネス・フェルメール《真珠の耳飾りの少女》"),
+    "ラス・メニーナス": ("commons", "Las Meninas Velazquez", "ディエゴ・ベラスケス《ラス・メニーナス》"),
+    "民衆を導く自由の女神": ("commons", "Liberty Leading the People Delacroix", "ウジェーヌ・ドラクロワ《民衆を導く自由の女神》"),
+    "裸のマハ": ("commons", "La maja desnuda Goya", "フランシスコ・デ・ゴヤ《裸のマハ》"),
+    "落穂拾い": ("commons", "Des glaneuses Jean-Francois Millet", "ジャン＝フランソワ・ミレー《落穂拾い》"),
+    "印象・日の出": ("commons", "Impression, soleil levant Monet", "クロード・モネ《印象・日の出》"),
+    "睡蓮": ("aic", "Water Lilies Claude Monet", "クロード・モネ《睡蓮》"),
+    "ひまわり": ("met", "Sunflowers Vincent van Gogh", "フィンセント・ファン・ゴッホ《ひまわり》"),
+    "星月夜": ("commons", "The Starry Night Van Gogh", "フィンセント・ファン・ゴッホ《星月夜》"),
+    "接吻": ("commons", "The Kiss Gustav Klimt", "グスタフ・クリムト《接吻》"),
+    "叫び": ("commons", "The Scream Edvard Munch", "エドヴァルド・ムンク《叫び》"),
+    # 日本美術史
+    "縄文土器": ("commons", "Flame-style Jomon pottery", "火焔型土器（縄文土器）"),
+    "銅鐸": ("met", "Dotaku bell Japan", "弥生時代の銅鐸"),
+    "埴輪": ("met", "Haniwa warrior Japan", "古墳時代の埴輪"),
+    "法隆寺": ("commons", "Horyu-ji Kondo Five-storied Pagoda", "法隆寺（金堂・五重塔）"),
+    "薬師寺": ("commons", "Yakushi-ji East Pagoda Nara", "薬師寺東塔"),
+    "東大寺": ("commons", "Todai-ji Daibutsuden Nara", "東大寺大仏殿"),
+    "阿修羅像": ("commons", "Ashura statue Kofukuji", "興福寺《阿修羅像》"),
+    "唐招提寺": ("commons", "Toshodai-ji Kondo Nara", "唐招提寺金堂"),
+    "平等院鳳凰堂": ("commons", "Byodo-in Phoenix Hall Uji", "平等院鳳凰堂"),
+    "源氏物語絵巻": ("commons", "Genji Monogatari Emaki", "国宝《源氏物語絵巻》"),
+    "鳥獣人物戯画": ("commons", "Choju-jinbutsu-giga", "国宝《鳥獣人物戯画》"),
+    "伴大納言絵巻": ("commons", "Ban Dainagon Ekotoba", "国宝《伴大納言絵巻》"),
+    "金剛力士像": ("commons", "Nio guardian Todaiji", "東大寺南大門《金剛力士像》"),
+    "龍安寺": ("commons", "Ryoan-ji rock garden Kyoto", "龍安寺方丈庭園（枯山水）"),
+    "唐獅子図屏風": ("commons", "Chinese Lions Kano Eitoku", "狩野永徳《唐獅子図屏風》"),
+    "松林図屏風": ("commons", "Pine Trees screen Hasegawa Tohaku", "長谷川等伯《松林図屏風》"),
+    "姫路城": ("commons", "Himeji Castle keep", "姫路城"),
+    "桂離宮": ("commons", "Katsura Imperial Villa Gepparo", "桂離宮"),
+    "日光東照宮": ("commons", "Nikko Toshogu Yomeimon", "日光東照宮陽明門"),
+    "風神雷神図屏風": ("commons", "Wind God and Thunder God Tawaraya Sotatsu", "俵屋宗達《風神雷神図屏風》"),
+    "燕子花図屏風": ("met", "Irises Ogata Korin", "尾形光琳《燕子花図》"),
+    "紅白梅図屏風": ("commons", "Red and White Plum Blossoms Ogata Korin", "尾形光琳《紅白梅図屏風》"),
+    "動植綵絵": ("commons", "Doshoku Sai-e Ito Jakuchu", "伊藤若冲《動植綵絵》"),
+    "見返り美人図": ("commons", "Beauty Looking Back Hishikawa Moronobu", "菱川師宣《見返り美人図》"),
+    "富嶽三十六景": ("met", "Under the Wave off Kanagawa Hokusai", "葛飾北斎《富嶽三十六景 神奈川沖浪裏》"),
+    "東海道五十三次": ("met", "Fifty-three Stations of the Tokaido Hiroshige", "歌川広重《東海道五十三次》"),
+    # 工芸・デザイン・東洋美術
+    "クライスラー・ビルディング": ("commons", "Chrysler Building New York spire", "クライスラー・ビルディング"),
+    "アジャンター石窟群": ("commons", "Ajanta Caves Maharashtra", "アジャンター石窟群"),
+    "敦煌莫高窟": ("commons", "Mogao Caves Dunhuang", "敦煌莫高窟"),
+    "雲崗石窟": ("commons", "Yungang Grottoes Buddha", "雲崗石窟"),
+    "龍門石窟": ("commons", "Longmen Grottoes Vairocana", "龍門石窟"),
+    "アンコール・ワット": ("commons", "Angkor Wat Cambodia", "アンコール・ワット"),
+    "唐三彩": ("met", "Sancai horse Tang dynasty", "唐三彩の陶器"),
+    "青磁": ("met", "Celadon vase Longquan", "青磁の陶磁器"),
+    "高麗青磁": ("met", "Goryeo celadon inlaid", "高麗青磁"),
+    # 実践問題（美術館建築）
+    "ルーヴル美術館": ("commons", "Louvre Pyramid Paris", "ルーヴル美術館"),
+    "オルセー美術館": ("commons", "Musee d'Orsay Paris exterior", "オルセー美術館"),
+    "ポンピドゥー・センター": ("commons", "Centre Georges Pompidou Paris", "ポンピドゥー・センター"),
+    "大英博物館": ("commons", "British Museum facade London", "大英博物館"),
+    "ナショナル・ギャラリー": ("commons", "National Gallery London Trafalgar", "ロンドン・ナショナル・ギャラリー"),
+    "テート・モダン": ("commons", "Tate Modern London Bankside", "テート・モダン"),
+    "メトロポリタン美術館": ("commons", "Metropolitan Museum of Art Fifth Avenue", "メトロポリタン美術館"),
+    "グッゲンハイム美術館": ("commons", "Solomon R. Guggenheim Museum Wright", "ソロモン・R・グッゲンハイム美術館"),
+    "ウフィツィ美術館": ("commons", "Uffizi Gallery Florence courtyard", "ウフィツィ美術館"),
+    "プラド美術館": ("commons", "Museo del Prado Madrid", "プラド美術館"),
+    "エルミタージュ美術館": ("commons", "Winter Palace Hermitage Saint Petersburg", "エルミタージュ美術館"),
+    "アムステルダム国立美術館": ("commons", "Rijksmuseum Amsterdam", "アムステルダム国立美術館"),
+    "東京国立博物館": ("commons", "Tokyo National Museum Honkan", "東京国立博物館本館"),
+    "京都国立博物館": ("commons", "Kyoto National Museum Meiji Kotokan", "京都国立博物館"),
+    "奈良国立博物館": ("commons", "Nara National Museum", "奈良国立博物館"),
+    "国立西洋美術館": ("commons", "National Museum of Western Art Tokyo", "国立西洋美術館本館"),
+    "国立新美術館": ("commons", "The National Art Center Tokyo", "国立新美術館"),
+    "金沢21世紀美術館": ("commons", "21st Century Museum of Contemporary Art Kanazawa", "金沢21世紀美術館"),
+    "大原美術館": ("commons", "Ohara Museum of Art Kurashiki", "大原美術館"),
 }
 
 SEED_TOPICS = {
@@ -80,15 +165,16 @@ SEED_TOPICS = {
 }
 
 class QuizItem(BaseModel):
+    source_title: str = Field(description="根拠とした参照記事のタイトル（入力された記事タイトルと完全一致させる）")
     grade: str = Field(description="「4級」「3級」「2級」「1級」のいずれか1つ")
-    use_image: bool = Field(description="記事自体が作品・建築物であり、かつ添付画像がその作品・建築物である場合のみTrue。人物記事や無関係画像の場合は必ずFalse")
+    use_image: bool = Field(description="【図版あり記事】の最初の1問のみTrue、それ以外は必ずFalse")
     question: str = Field(description="美術検定の過去問らしい1〜2文の簡潔な問題文")
     choices: list[str] = Field(description="4つの選択肢（4・3級は単語や短い組み合わせ、2級は単語または45字以内の簡潔な1文。必ず4要素）")
     answer: int = Field(description="正解のインデックス番号（0〜3）")
     explanations: list[str] = Field(description="4つの選択肢それぞれの正誤理由＋周辺知識を補充する解説文（必ず4要素）")
 
-class QuizBatch(BaseModel):
-    quizzes: list[QuizItem] = Field(description="本問1問＋周辺知識の類題2問の計3問リスト")
+class MultiArticleQuizBatch(BaseModel):
+    quizzes: list[QuizItem] = Field(description="渡された複数記事それぞれから3問ずつ作成した問題のリスト")
 
 class TopicList(BaseModel):
     topics: list[str] = Field(description="美術検定の公式出題範囲に含まれるWikipedia日本語版の正確な記事タイトルのリスト")
@@ -107,42 +193,132 @@ class RateLimiter:
 
 client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
 rate_limiter = RateLimiter(MIN_API_INTERVAL)
-WIKI_URL = "https://ja.wikipedia.org/w/api.php"
-WIKI_HEADERS = {"User-Agent": "BijutsuKenteiQuizBot/10.0 (OfficialScopeAndShuffle)"}
+HTTP_HEADERS = {"User-Agent": "BijutsuKenteiQuizBot/13.0 (PublicDomainOpenAccess)"}
+JA_WIKI_URL = "https://ja.wikipedia.org/w/api.php"
+COMMONS_URL = "https://commons.wikimedia.org/w/api.php"
+MET_SEARCH_URL = "https://collectionapi.metmuseum.org/public/collection/v1/search"
+MET_OBJ_URL = "https://collectionapi.metmuseum.org/public/collection/v1/objects"
+AIC_SEARCH_URL = "https://api.artic.edu/api/v1/artworks/search"
 
-BAD_IMG_WORDS = [".svg", "icon", "logo", "flag_of", "commons-", "map", "location", "signature", "grave", "tomb", "plaque", "eskolak", "escuela", "street", "station", "portrait"]
+BAD_FILE_WORDS = [".svg", ".pdf", ".tif", "icon", "logo", "flag_of", "map", "location", "signature", "grave", "tomb", "plaque", "stamp", "coin", "plan", "diagram", "portrait"]
 
-def fetch_wiki_batch(titles: list[str]) -> tuple[dict[str, tuple[str, str, str, str]], list[str]]:
-    found, failed = {}, []
-    for i in range(0, len(titles), 20):
-        chunk = titles[i:i + 20]
-        params = {"action": "query", "format": "json", "formatversion": "2", "redirects": "1", "titles": "|".join(chunk), "prop": "extracts|pageimages", "explaintext": "1", "exchars": "3000", "piprop": "thumbnail|name", "pithumbsize": "600"}
-        try:
-            res = requests.get(WIKI_URL, headers=WIKI_HEADERS, params=params, timeout=20)
-            res.raise_for_status()
-            query = res.json().get("query", {})
-            norm_map = {n["from"]: n["to"] for n in query.get("normalized", [])}
-            redir_map = {r["from"]: r["to"] for r in query.get("redirects", [])}
-            page_map = {}
-            for p in query.get("pages", []):
-                if not p.get("missing") and p.get("extract"):
-                    img_url = p.get("thumbnail", {}).get("source", "")
-                    img_name = p.get("pageimage", "")
-                    check_str = f"{img_url} {img_name}".lower()
-                    if any(w in check_str for w in BAD_IMG_WORDS):
-                        img_url, img_name = "", ""
-                    page_map[p["title"]] = (p["extract"], img_url, img_name)
-            for raw in chunk:
-                t = norm_map.get(raw, raw)
-                for _ in range(5):
-                    t = redir_map.get(t, t)
-                if t in page_map and len(page_map[t][0]) >= 150 and "曖昧さ回避" not in page_map[t][0][:150]:
-                    found[raw] = (t, page_map[t][0], page_map[t][1], page_map[t][2])
-                else:
-                    failed.append(raw)
-        except Exception as e:
-            print(f"[Wiki Batch Error] {e}")
-    return found, failed
+def fetch_commons_image(query: str) -> tuple[str, str]:
+    params = {
+        "action": "query", "format": "json", "formatversion": "2",
+        "generator": "search", "gsrsearch": f"filetype:bitmap {query}",
+        "gsrnamespace": "6", "gsrlimit": "6",
+        "prop": "imageinfo", "iiprop": "url|extmetadata", "iiurlwidth": "640"
+    }
+    try:
+        res = requests.get(COMMONS_URL, headers=HTTP_HEADERS, params=params, timeout=15)
+        res.raise_for_status()
+        pages = sorted(res.json().get("query", {}).get("pages", []), key=lambda x: x.get("index", 999))
+        for p in pages:
+            title_l = p.get("title", "").lower()
+            if any(w in title_l for w in BAD_FILE_WORDS):
+                continue
+            ii_list = p.get("imageinfo", [])
+            if not ii_list:
+                continue
+            ii = ii_list[0]
+            thumb = ii.get("thumburl") or ii.get("url", "")
+            lic = ii.get("extmetadata", {}).get("LicenseShortName", {}).get("value", "").lower()
+            if thumb and (not lic or any(k in lic for k in ["public domain", "pd", "cc"])):
+                return thumb, "Wikimedia Commons"
+    except Exception:
+        pass
+    return "", ""
+
+def fetch_met_image(query: str) -> tuple[str, str]:
+    try:
+        res = requests.get(MET_SEARCH_URL, headers=HTTP_HEADERS, params={"q": query, "isPublicDomain": "true", "hasImages": "true"}, timeout=15)
+        res.raise_for_status()
+        obj_ids = (res.json().get("objectIDs") or [])[:4]
+        for oid in obj_ids:
+            obj_res = requests.get(f"{MET_OBJ_URL}/{oid}", headers=HTTP_HEADERS, timeout=12)
+            if obj_res.status_code == 200:
+                data = obj_res.json()
+                if data.get("isPublicDomain") and data.get("primaryImageSmall"):
+                    return data["primaryImageSmall"], "The Metropolitan Museum of Art (Public Domain)"
+    except Exception:
+        pass
+    return fetch_commons_image(query)
+
+def fetch_aic_image(query: str) -> tuple[str, str]:
+    try:
+        params = {"q": query, "query[term][is_public_domain]": "true", "fields": "id,title,is_public_domain,image_id", "limit": "5"}
+        res = requests.get(AIC_SEARCH_URL, headers=HTTP_HEADERS, params=params, timeout=15)
+        res.raise_for_status()
+        for item in res.json().get("data", []):
+            if item.get("is_public_domain") and item.get("image_id"):
+                return f"https://www.artic.edu/iiif/2/{item['image_id']}/full/843,/0/default.jpg", "Art Institute of Chicago (Public Domain)"
+    except Exception:
+        pass
+    return fetch_commons_image(query)
+
+def fetch_verified_artwork_image(raw_title: str, resolved_title: str) -> tuple[str, str, str]:
+    spec = VISUAL_ARTWORK_SOURCES.get(raw_title) or VISUAL_ARTWORK_SOURCES.get(resolved_title)
+    if not spec:
+        return "", "", ""
+    source_type, query, caption = spec
+    if source_type == "met":
+        img_url, credit = fetch_met_image(query)
+    elif source_type == "aic":
+        img_url, credit = fetch_aic_image(query)
+    else:
+        img_url, credit = fetch_commons_image(query)
+    return (img_url, credit, caption) if img_url else ("", "", "")
+
+def fetch_single_article_and_image(raw_title: str) -> tuple[str, str, str, str, str, str] | None:
+    params = {"action": "query", "format": "json", "formatversion": "2", "redirects": "1", "titles": raw_title, "prop": "extracts", "explaintext": "1", "exchars": "2200"}
+    try:
+        res = requests.get(JA_WIKI_URL, headers=HTTP_HEADERS, params=params, timeout=15)
+        res.raise_for_status()
+        pages = res.json().get("query", {}).get("pages", [])
+        if not pages:
+            return None
+        p = pages[0]
+        extract = p.get("extract", "")
+        if p.get("missing") or len(extract) < 150 or "曖昧さ回避" in extract[:150]:
+            return None
+        resolved_title = p["title"]
+        img_url, img_credit, img_caption = fetch_verified_artwork_image(raw_title, resolved_title)
+        return (raw_title, resolved_title, extract, img_url, img_credit, img_caption)
+    except Exception:
+        return None
+
+def fetch_articles_parallel(titles: list[str], needed: int, existing_titles: set) -> tuple[list[tuple[str, str, str, str, str, str]], list[str]]:
+    valid, failed, seen = [], [], set(existing_titles)
+    for i in range(0, len(titles), 10):
+        if len(valid) >= needed:
+            break
+        chunk = titles[i:i + 10]
+        with ThreadPoolExecutor(max_workers=MAX_WORKERS) as ex:
+            results = dict(zip(chunk, ex.map(fetch_single_article_and_image, chunk)))
+        for raw_t in chunk:
+            item = results.get(raw_t)
+            if item:
+                if item[1] not in seen and len(valid) < needed:
+                    valid.append(item)
+                    seen.add(item[1])
+            else:
+                failed.append(raw_t)
+    return valid, failed
+
+def pick_stratified(pool: list[str], count: int) -> list[str]:
+    if len(pool) <= count:
+        res = list(pool)
+        random.shuffle(res)
+        return res
+    step = len(pool) / count
+    picked = []
+    for i in range(count):
+        s, e = int(i * step), max(int(i * step) + 1, int((i + 1) * step))
+        picked.append(random.choice(pool[s:e]))
+    rest = [t for t in pool if t not in picked]
+    random.shuffle(rest)
+    random.shuffle(picked)
+    return picked + rest
 
 def discover_related_topics(category_name: str, seed_pool: list[str], existing_titles: set, skip_titles: set, count_needed: int) -> list[str]:
     base_titles = list(existing_titles) if existing_titles else seed_pool
@@ -151,7 +327,7 @@ def discover_related_topics(category_name: str, seed_pool: list[str], existing_t
     sample_titles = random.sample(base_titles, min(6, len(base_titles)))
     raw_links = set()
     try:
-        res = requests.get(WIKI_URL, headers=WIKI_HEADERS, params={"action": "query", "format": "json", "formatversion": "2", "titles": "|".join(sample_titles), "prop": "links", "plnamespace": "0", "pllimit": "50"}, timeout=15)
+        res = requests.get(JA_WIKI_URL, headers=HTTP_HEADERS, params={"action": "query", "format": "json", "formatversion": "2", "titles": "|".join(sample_titles), "prop": "links", "plnamespace": "0", "pllimit": "50"}, timeout=15)
         for p in res.json().get("query", {}).get("pages", []):
             for link in p.get("links", []):
                 lt = link.get("title", "")
@@ -162,8 +338,8 @@ def discover_related_topics(category_name: str, seed_pool: list[str], existing_t
     if not raw_links:
         return []
     candidates = random.sample(list(raw_links), min(70, len(raw_links)))
-    target_num = min(25, max(8, count_needed * 2))
-    prompt = f"以下のWikipedia記事タイトル候補から、美術検定公式テキストの出題範囲「{category_name}」の周辺知識として重要な作品・作家・流派・技法・美術館を最大{target_num}個選んでください。\n候補: {', '.join(candidates)}"
+    target_num = min(20, max(8, count_needed * 2))
+    prompt = f"以下のWikipedia記事タイトル候補から、美術検定公式テキストの出題範囲「{category_name}」の重要な作品・作家・流派・技法・美術館を最大{target_num}個選んでください（映画・小説・無関係な人物は除外）。\n候補: {', '.join(candidates)}"
     try:
         rate_limiter.wait()
         res = client.models.generate_content(model=MODEL_NAME, contents=prompt, config=types.GenerateContentConfig(response_mime_type="application/json", response_schema=TopicList, temperature=0.25))
@@ -172,38 +348,43 @@ def discover_related_topics(category_name: str, seed_pool: list[str], existing_t
         print(f"[Discover Error] {e}")
         return []
 
-def generate_quiz_bundle(category_name: str, wiki_title: str, wiki_text: str, img_name: str, num_questions: int) -> list[dict]:
-    if img_name:
-        img_rule = (
-            f"【添付候補の画像ファイル名】{img_name}\n"
-            "【図版判定の絶対ルール】\n"
-            f"1. **人物記事の図版禁止**：参照記事タイトル「{wiki_title}」が**人物（画家・彫刻家・建築家・工芸家・評論家など）の記事である場合、Wikipediaのメイン画像は作品ではなく『本人の顔写真』になるため、全問必ず `use_image: false` にしてください。**\n"
-            f"2. **作品・建築記事のみ許可**：「{wiki_title}」が**特定の作品名（絵画・彫刻・工芸品）または建築物・美術館名**の記事であり、かつ画像ファイル名「{img_name}」がその作品・建築物そのものの写真である場合のみ、第1問を `use_image: true` にしてください。\n"
-            "3. `use_image: true` にする場合は「次の画像の建築物を設計した〜」「画像の作品を描いた画家と同時代に〜」のように表現し、問題文に作品名・建物名を書かないこと。"
-        )
-    else:
-        img_rule = "【図版なし】この記事には適切な画像がないため、全問 `use_image: false` のテキスト問題にしてください。"
-    prompt = f"""あなたは「美術検定」の過去問作成委員です。以下のWikipedia記事をもとに、**「公式過去問スタイルの本問（第1問）」＋「その周辺知識を問う類題2問（第2問・第3問）」**の計{num_questions}問を作成してください。
+def generate_multi_article_bundle(category_name: str, entries: list[tuple[str, str, str, str, str, str]]) -> list[dict]:
+    articles_text = []
+    for idx, (_, res_t, extract, img_url, img_credit, img_caption) in enumerate(entries, 1):
+        if img_url:
+            img_status = f"【図版あり記事（1問目のみ use_image: true 可 / 取得画像: {img_caption} / 出典: {img_credit}）】"
+        else:
+            img_status = "【テキスト専用記事（全問 use_image: false 必須）】"
+        articles_text.append(f"=== 記事{idx}：{res_t} {img_status} ===\n{extract[:1800]}")
+    joined_articles = "\n\n".join(articles_text)
+    total_q = len(entries) * QUESTIONS_PER_ARTICLE
+
+    prompt = f"""あなたは「美術検定」の過去問作成委員です。以下の{len(entries)}つのWikipedia記事を同時に参照し、**各記事から3問ずつ（計{total_q}問）**の4択問題を作成してください。
 
 【出題分野】{category_name}
-【参照記事タイトル】{wiki_title}
-{img_rule}
-【記事本文】
-{wiki_text}
+{joined_articles}
 
-【作問・解説・類題セットの厳守ルール】
-1. **第1問（公式過去問スタイル・4級または3級）**：
-   - 1〜2文の短い問題文（35〜70字）。選択肢は単語・作品名・短い組み合わせ（20字以内）。
-   - **解説（explanations）で周辺知識を補充**：4選択肢それぞれについて、正誤理由に加えて「制作年代・様式・同時代作家・関連技法・影響関係」などの周辺知識を45〜75字で分かりやすく書き込む。
-2. **第2問（周辺知識の類題①・3級または2級）**：
-   - 第1問の解説で補充した周辺知識（同時代の他作家との比較、様式の特徴、技法の共通点、所蔵館など）を切り口を変えて問う**類題**にする。選択肢は単語または25字以内の短いフレーズ。
-3. **第3問（実践応用類題②・2級または1級）**：
-   - 公式2級サンプル問題のような、制作背景・社会的背景・芸術運動の意義・展示や制度を問う応用**類題**。選択肢は単語または30〜45字程度の読みやすい1文。
-4. **ネタバレ防止**：`use_image: false` の問題でも「{wiki_title}」自体を正解にする場合は問題文中にその語を含めない。"""
+【複数記事参照＆公式過去問フォーマットの厳守ルール】
+1. **各記事から3問セット（計{total_q}問）**：
+   - すべての問題で `source_title` に根拠とした記事タイトルを正確に入れること。
+   - **各記事の1問目（4級または3級）**：公式過去問スタイルの短文問題（35〜70字）。選択肢は単語・作品名・短い組み合わせ（20字以内）。【図版あり記事】の1問目のみ `use_image: true` にし、「次の画像の作品を描いた画家として正しいものはどれか。」「画像の建築物の様式として正しいものはどれか。」のように図版を見て答える問題にする（問題文に作品名・建物名・作者名を書かない）。
+   - **各記事の2問目（3級または2級・周辺知識の類題①）**：解説で補う周辺知識（同時代作家との比較、様式の特徴、技法の共通点、複数記事の要素を組み合わせた「作家と作品」の組み合わせなど）を問う類題。`use_image: false`。
+   - **各記事の3問目（2級または1級・実践応用類題②）**：制作背景・社会的背景・芸術運動の意義・展示や制度を問う応用類題。選択肢は単語または30〜45字程度の読みやすい1文。`use_image: false`。
+2. **解説（explanations）で周辺知識を補充**：4選択肢それぞれの正誤理由に加え、制作年代・様式・同時代作家・関連技法などの周辺知識を45〜75字で解説する。
+3. **ネタバレ防止**：テキスト問題でも `source_title` 自体を正解にする場合は問題文中にその語を含めない。"""
+
     for attempt in range(3):
         try:
             rate_limiter.wait()
-            response = client.models.generate_content(model=MODEL_NAME, contents=prompt, config=types.GenerateContentConfig(response_mime_type="application/json", response_schema=QuizBatch, temperature=0.35))
+            response = client.models.generate_content(
+                model=MODEL_NAME,
+                contents=prompt,
+                config=types.GenerateContentConfig(
+                    response_mime_type="application/json",
+                    response_schema=MultiArticleQuizBatch,
+                    temperature=0.35
+                )
+            )
             data = json.loads(response.text)
             valid = [q for q in data.get("quizzes", []) if len(q.get("choices", [])) == 4 and len(q.get("explanations", [])) == 4]
             if valid:
@@ -212,7 +393,7 @@ def generate_quiz_bundle(category_name: str, wiki_title: str, wiki_text: str, im
             err_msg = str(e)
             if "404" in err_msg or "API_KEY_INVALID" in err_msg:
                 raise RuntimeError(f"致命的APIエラー: {err_msg}") from e
-            print(f"[Retry {attempt + 1}/3] {wiki_title}: {e}")
+            print(f"[Retry {attempt + 1}/3] Multi-batch: {e}")
             time.sleep(6 * (attempt + 1))
     return []
 
@@ -232,66 +413,95 @@ def save_json(path: str, data):
 
 def main():
     start_time = time.time()
-    batch_size = max(120, int(os.environ.get("BATCH_SIZE") or "120"))
-    print(f"=== [Script {SCRIPT_VERSION}] 追記専用モード / 目標追加数: 約{batch_size}問 ===")
+    batch_size = max(120, int(os.environ.get("BATCH_SIZE") or "216"))
+    reset_data = os.environ.get("RESET_DATA", "false").lower() == "true"
     os.makedirs("data", exist_ok=True)
-    cat_items = {cat_id: load_json(f"data/{cat_id}.json", []) for cat_id in CATEGORY_META}
-    skip_titles = set(load_json(SKIP_CACHE_PATH, []))
+    all_seed_set = {t for ts in SEED_TOPICS.values() for t in ts}
+
+    if reset_data:
+        print(f"=== [Script {SCRIPT_VERSION}] データリセット実行 → 新規作成（目標: 約{batch_size}問） ===")
+        cat_items = {cat_id: [] for cat_id in CATEGORY_META}
+        skip_titles = set()
+    else:
+        print(f"=== [Script {SCRIPT_VERSION}] 追記モード（目標: 約{batch_size}問） ===")
+        cat_items = {cat_id: load_json(f"data/{cat_id}.json", []) for cat_id in CATEGORY_META}
+        raw_skips = set(load_json(SKIP_CACHE_PATH, []))
+        skip_titles = {t for t in raw_skips if t not in all_seed_set}
+
     current_total = sum(len(v) for v in cat_items.values())
     if current_total >= MAX_TOTAL_QUESTIONS:
         print(f"現在の問題数（{current_total}問）が上限目標（{MAX_TOTAL_QUESTIONS}問）に達しているため終了します。")
         return
+
     sorted_cats = sorted(CATEGORY_META.keys(), key=lambda c: len(cat_items[c]))
-    per_cat_quota = max(21, batch_size // len(CATEGORY_META))
+    per_cat_quota = max(36, batch_size // len(CATEGORY_META))
     total_added = 0
+
     for cat_id in sorted_cats:
         if time.time() - start_time > MAX_RUNTIME_SEC or current_total + total_added >= MAX_TOTAL_QUESTIONS:
             break
         meta, items = CATEGORY_META[cat_id], cat_items[cat_id]
         existing_titles = {item.get("wikiTitle") for item in items if item.get("wikiTitle")}
         next_num = get_next_number(items)
-        articles_needed = max(7, (per_cat_quota + QUESTIONS_PER_ARTICLE - 1) // QUESTIONS_PER_ARTICLE)
+        articles_needed = max(12, (per_cat_quota + QUESTIONS_PER_ARTICLE - 1) // QUESTIONS_PER_ARTICLE)
+
         avail_seeds = [t for t in SEED_TOPICS.get(cat_id, []) if t not in existing_titles and t not in skip_titles]
-        random.shuffle(avail_seeds)
-        related = discover_related_topics(meta["name"], SEED_TOPICS.get(cat_id, []), existing_titles, skip_titles, 4)
-        queue = avail_seeds[:max(5, articles_needed - 2)] + [t for t in related if t not in avail_seeds] + avail_seeds[max(5, articles_needed - 2):]
-        target_titles = queue[:articles_needed + 4]
-        wiki_map, failed_batch = fetch_wiki_batch(target_titles)
+        queue = pick_stratified(avail_seeds, articles_needed)
+        if len(queue) < articles_needed + 4:
+            related = discover_related_topics(meta["name"], SEED_TOPICS.get(cat_id, []), existing_titles, skip_titles, articles_needed)
+            queue += [t for t in related if t not in queue]
+
+        valid_entries, failed_batch = fetch_articles_parallel(queue[:articles_needed + 8], articles_needed, existing_titles)
         skip_titles.update(failed_batch)
-        valid_entries, seen_resolved = [], set(existing_titles)
-        for raw_t in target_titles:
-            if raw_t in wiki_map and wiki_map[raw_t][0] not in seen_resolved:
-                valid_entries.append((raw_t, wiki_map[raw_t][0], wiki_map[raw_t][1], wiki_map[raw_t][2], wiki_map[raw_t][3]))
-                seen_resolved.add(wiki_map[raw_t][0])
-            if len(valid_entries) >= articles_needed:
-                break
-        print(f"=== {meta['name']} (現在{len(items)}問 / {len(valid_entries)}記事から作問) ===")
+        print(f"=== {meta['name']} (現在{len(items)}問 / {len(valid_entries)}記事を{ARTICLES_PER_CALL}記事ずつ一括作問) ===")
         if not valid_entries:
+            save_json(f"data/{cat_id}.json", items)
             continue
+
+        entry_lookup = {res_t: (img_url, img_credit) for _, res_t, _, img_url, img_credit, _ in valid_entries}
+        chunks = [valid_entries[i:i + ARTICLES_PER_CALL] for i in range(0, len(valid_entries), ARTICLES_PER_CALL)]
         new_batch = []
+
         with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
-            future_to_entry = {}
-            for raw_t, res_t, extract, img_url, img_name in valid_entries:
-                n_q = QUESTIONS_PER_ARTICLE if len(extract) >= 500 else 1
-                future_to_entry[executor.submit(generate_quiz_bundle, meta["name"], res_t, extract, img_name, n_q)] = (res_t, img_url, img_name)
-            for future in as_completed(future_to_entry):
-                res_t, img_url, img_name = future_to_entry[future]
+            futures = [executor.submit(generate_multi_article_bundle, meta["name"], ch) for ch in chunks]
+            for future in as_completed(futures):
                 for quiz in future.result():
-                    entry = {"category": cat_id, "grade": quiz["grade"], "question": quiz["question"], "choices": quiz["choices"], "answer": quiz["answer"], "explanations": quiz["explanations"], "wikiTitle": res_t}
-                    if img_url and quiz.get("use_image"):
+                    src_t = quiz.get("source_title", "")
+                    if src_t not in entry_lookup:
+                        matched = [k for k in entry_lookup if k in src_t or src_t in k]
+                        src_t = matched[0] if matched else valid_entries[0][1]
+                    img_url, img_credit = entry_lookup.get(src_t, ("", ""))
+                    q_text = quiz["question"]
+                    use_img = bool(img_url and quiz.get("use_image"))
+                    if not use_img and any(w in q_text for w in ["画像の", "右図", "下図", "写真の"]):
+                        continue
+                    entry = {
+                        "category": cat_id,
+                        "grade": quiz["grade"],
+                        "question": q_text,
+                        "choices": quiz["choices"],
+                        "answer": quiz["answer"],
+                        "explanations": quiz["explanations"],
+                        "wikiTitle": src_t
+                    }
+                    if use_img:
                         entry["imageUrl"] = img_url
-                    new_batch.append((entry, img_name))
+                        entry["imageSource"] = img_credit
+                    new_batch.append((entry, img_credit))
+
         random.shuffle(new_batch)
-        for entry, img_name in new_batch:
+        for entry, img_credit in new_batch:
             q_id = f"{meta['prefix']}-{next_num:02d}"
             ordered_entry = {"id": q_id, **entry}
             items.append(ordered_entry)
             next_num += 1
             total_added += 1
-            tag = f" [図版:{img_name[:18]}]" if "imageUrl" in ordered_entry else ""
+            tag = f" [図版:{img_credit[:18]}]" if "imageUrl" in ordered_entry else ""
             print(f"  [Added] {q_id} ({ordered_entry['grade']}){tag}: {ordered_entry['wikiTitle']}")
+
         save_json(f"data/{cat_id}.json", items)
         save_json(SKIP_CACHE_PATH, sorted(skip_titles))
+
     print(f"\n完了！所要時間: {round(time.time() - start_time, 1)}秒 / 今回追加: {total_added}問（累計: {current_total + total_added}問）")
 
 if __name__ == "__main__":
