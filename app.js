@@ -7,6 +7,15 @@ const CATEGORIES = [
   { id: "practice", file: "./data/practice.json", name: "実践問題（美術館・制度）", sub: "美術館史・博物館法・学芸員・鑑賞環境" }
 ];
 
+const SHORT_NAMES = {
+  western: "西洋美術史",
+  japanese: "日本美術史",
+  modern: "現代美術",
+  craft: "工芸・デザイン・東洋",
+  basics: "美術の基本",
+  practice: "実践問題"
+};
+
 const STORAGE_KEY = "art_qb_progress_v1";
 const LETTERS = ["a", "b", "c", "d"];
 const STATUS_META = {
@@ -25,7 +34,10 @@ let currentIndex = 0;
 let selectedChoice = null;
 let struckSet = new Set();
 let isAnswered = false;
+let currentSearchHits = [];
 const wikiCache = {};
+
+const on = (id, ev, fn) => document.getElementById(id)?.addEventListener(ev, fn);
 
 function loadStore() {
   try {
@@ -98,6 +110,7 @@ function calcCounts(list) {
   return c;
 }
 function renderBar(el, counts, total) {
+  if (!el) return;
   el.innerHTML = "";
   if (!total) return;
   ["perfect", "correct", "review", "wrong"].forEach(k => {
@@ -111,10 +124,10 @@ function renderBar(el, counts, total) {
 }
 
 function renderHome() {
-  document.getElementById("homeView").classList.remove("hidden");
-  document.getElementById("quizView").classList.add("hidden");
-  document.getElementById("bottomNav").classList.add("hidden");
-  document.getElementById("backHomeBtn").classList.add("hidden");
+  document.getElementById("homeView")?.classList.remove("hidden");
+  document.getElementById("quizView")?.classList.add("hidden");
+  document.getElementById("bottomNav")?.classList.add("hidden");
+  document.getElementById("backHomeBtn")?.classList.add("hidden");
   document.getElementById("headerTitle").textContent = "美術検定 QB演習";
   document.getElementById("headerProgress").textContent = `${ALL_QUESTIONS.length}問収録`;
 
@@ -158,11 +171,9 @@ function renderHome() {
     item.addEventListener("click", () => startQuiz(qs, cat.name));
     catListEl.appendChild(item);
   });
-  　    catListEl.appendChild(item);
-  });
-    renderStatsView(pool);
+
+  renderStatsView(pool);
   handleSearchInput();
-}
 }
 
 document.querySelectorAll(".grade-pill").forEach(pill => {
@@ -181,10 +192,10 @@ function startQuiz(list, title, initialIndex = 0) {
   }
   activeList = list;
   currentIndex = initialIndex;
-  document.getElementById("homeView").classList.add("hidden");
-  document.getElementById("quizView").classList.remove("hidden");
-  document.getElementById("bottomNav").classList.remove("hidden");
-  document.getElementById("backHomeBtn").classList.remove("hidden");
+  document.getElementById("homeView")?.classList.add("hidden");
+  document.getElementById("quizView")?.classList.remove("hidden");
+  document.getElementById("bottomNav")?.classList.remove("hidden");
+  document.getElementById("backHomeBtn")?.classList.remove("hidden");
   document.getElementById("headerTitle").textContent = title;
   renderQuestion();
   window.scrollTo({ top: 0, behavior: "instant" });
@@ -248,7 +259,7 @@ function renderQuestion() {
   const checkBtn = document.getElementById("checkBtn");
   checkBtn.disabled = true;
   checkBtn.classList.remove("hidden");
-  document.getElementById("explanationCard").classList.add("hidden");
+  document.getElementById("explanationCard")?.classList.add("hidden");
 
   document.getElementById("prevBtn").disabled = currentIndex === 0;
   document.getElementById("nextBtn").textContent = currentIndex === activeList.length - 1 ? "演習終了" : "次へ →";
@@ -256,12 +267,13 @@ function renderQuestion() {
 
 function updateStatusPill(status) {
   const pill = document.getElementById("qStatusPill");
+  if (!pill) return;
   const m = STATUS_META[status] || STATUS_META.unseen;
   pill.textContent = m.label;
   pill.style.background = m.color;
 }
 
-document.getElementById("checkBtn").addEventListener("click", () => {
+on("checkBtn", "click", () => {
   if (selectedChoice === null || isAnswered) return;
   isAnswered = true;
   const q = activeList[currentIndex];
@@ -273,7 +285,7 @@ document.getElementById("checkBtn").addEventListener("click", () => {
     if (idx === q.answer) btn.classList.add("is-correct");
     else if (idx === selectedChoice && !ok) btn.classList.add("is-wrong");
   });
-  document.getElementById("checkBtn").classList.add("hidden");
+  document.getElementById("checkBtn")?.classList.add("hidden");
 
   setQuestionStatus(q.id, ok ? "correct" : "wrong");
 
@@ -296,7 +308,7 @@ document.getElementById("checkBtn").addEventListener("click", () => {
   });
 
   document.getElementById("noteInput").value = store.notes[q.id] || "";
-  document.getElementById("explanationCard").classList.remove("hidden");
+  document.getElementById("explanationCard")?.classList.remove("hidden");
   loadWikiInfo(q.wikiTitle);
 });
 
@@ -317,7 +329,7 @@ document.querySelectorAll(".eval-btn").forEach(btn => {
   });
 });
 
-document.getElementById("noteInput").addEventListener("input", (e) => {
+on("noteInput", "input", (e) => {
   const q = activeList[currentIndex];
   store.notes[q.id] = e.target.value;
   saveStore();
@@ -328,7 +340,7 @@ async function loadWikiInfo(title) {
   const linkEl = document.getElementById("wikiLink");
   const thumbEl = document.getElementById("wikiThumb");
 
-  thumbEl.classList.add("hidden");
+  thumbEl?.classList.add("hidden");
   extractEl.textContent = "Wikipediaから概要を読み込み中...";
   linkEl.href = `https://ja.wikipedia.org/wiki/${encodeURIComponent(title)}`;
   linkEl.textContent = `Wikipedia「${title}」を読む →`;
@@ -379,24 +391,24 @@ function applyWikiData(info) {
   extractEl.textContent = info.extract;
   linkEl.href = info.url;
   linkEl.textContent = `Wikipedia「${info.title}」を読む →`;
-  if (info.thumb) {
+  if (info.thumb && thumbEl) {
     thumbEl.src = info.thumb;
     thumbEl.alt = info.title;
     thumbEl.classList.remove("hidden");
   } else {
-    thumbEl.classList.add("hidden");
+    thumbEl?.classList.add("hidden");
   }
 }
 
-document.getElementById("backHomeBtn").addEventListener("click", renderHome);
-document.getElementById("prevBtn").addEventListener("click", () => {
+on("backHomeBtn", "click", renderHome);
+on("prevBtn", "click", () => {
   if (currentIndex > 0) {
     currentIndex--;
     renderQuestion();
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 });
-document.getElementById("nextBtn").addEventListener("click", () => {
+on("nextBtn", "click", () => {
   if (currentIndex < activeList.length - 1) {
     currentIndex++;
     renderQuestion();
@@ -407,7 +419,7 @@ document.getElementById("nextBtn").addEventListener("click", () => {
 });
 
 const modal = document.getElementById("listModal");
-document.getElementById("listBtn").addEventListener("click", () => {
+on("listBtn", "click", () => {
   const body = document.getElementById("modalListBody");
   document.getElementById("modalTitle").textContent = `演習リスト（全${activeList.length}問）`;
   body.innerHTML = "";
@@ -419,33 +431,33 @@ document.getElementById("listBtn").addEventListener("click", () => {
     row.innerHTML = `<span>${idx + 1}. [${q.id}] ${q.question.slice(0, 22)}...</span><span style="font-weight:700;color:${m.color}">${m.symbol}</span>`;
     row.addEventListener("click", () => {
       currentIndex = idx;
-      modal.classList.add("hidden");
+      modal?.classList.add("hidden");
       renderQuestion();
       window.scrollTo({ top: 0, behavior: "instant" });
     });
     frag.appendChild(row);
   });
   body.appendChild(frag);
-  modal.classList.remove("hidden");
+  modal?.classList.remove("hidden");
 });
-document.getElementById("closeModalBtn").addEventListener("click", () => modal.classList.add("hidden"));
-modal.addEventListener("click", (e) => { if (e.target === modal) modal.classList.add("hidden"); });
+on("closeModalBtn", "click", () => modal?.classList.add("hidden"));
+modal?.addEventListener("click", (e) => { if (e.target === modal) modal.classList.add("hidden"); });
 
-document.getElementById("startUnseenBtn").addEventListener("click", () => {
+on("startUnseenBtn", "click", () => {
   const pool = getFilteredQuestions();
   startQuiz(pool.filter(q => getStatus(q.id) === "unseen"), "未演習問題");
 });
-document.getElementById("startReviewBtn").addEventListener("click", () => {
+on("startReviewBtn", "click", () => {
   const pool = getFilteredQuestions();
   startQuiz(pool.filter(q => ["review", "wrong"].includes(getStatus(q.id))), "△・× 復習");
 });
-document.getElementById("startRandomBtn").addEventListener("click", () => {
+on("startRandomBtn", "click", () => {
   const pool = getFilteredQuestions();
   const shuffled = [...pool].sort(() => Math.random() - 0.5).slice(0, 20);
   startQuiz(shuffled, "ランダム演習（最大20問）");
 });
 
-document.getElementById("exportBtn").addEventListener("click", async () => {
+on("exportBtn", "click", async () => {
   const text = JSON.stringify(store);
   try {
     await navigator.clipboard.writeText(text);
@@ -455,7 +467,7 @@ document.getElementById("exportBtn").addEventListener("click", async () => {
   }
 });
 
-document.getElementById("importBtn").addEventListener("click", () => {
+on("importBtn", "click", () => {
   const raw = prompt("バックアップした学習履歴の文字列を貼り付けてください：");
   if (!raw) return;
   try {
@@ -473,28 +485,24 @@ document.getElementById("importBtn").addEventListener("click", () => {
   }
 });
 
-document.getElementById("resetProgressBtn").addEventListener("click", () => {
+on("resetProgressBtn", "click", () => {
   if (confirm("◎○△×の記録とマイノートをすべて初期化しますか？")) {
     store = { status: {}, notes: {} };
     saveStore();
     renderHome();
   }
 });
-// ===== 6角形レーダーチャート＆学習記録画面 =====
-const SHORT_NAMES = {
-  western: "西洋美術史",
-  japanese: "日本美術史",
-  modern: "現代美術",
-  craft: "工芸・デザイン・東洋",
-  basics: "美術の基本",
-  practice: "実践問題"
-};
 
 function renderStatsView(pool) {
+  const rateEl = document.getElementById("statsMasteryRate");
+  const chartBox = document.getElementById("radarChartBox");
+  const detailEl = document.getElementById("statsDetailList");
+  if (!rateEl || !chartBox || !detailEl) return;
+
   const totalCounts = calcCounts(pool);
   const overallMastered = totalCounts.perfect + totalCounts.correct;
   const overallPct = pool.length ? Math.round((overallMastered / pool.length) * 100) : 0;
-  document.getElementById("statsMasteryRate").textContent = `定着率 ${overallPct}%（${overallMastered}/${pool.length}問）`;
+  rateEl.textContent = `定着率 ${overallPct}%（${overallMastered}/${pool.length}問）`;
 
   const stats = CATEGORIES.map(cat => {
     const qs = pool.filter(q => q.category === cat.id);
@@ -513,7 +521,6 @@ function renderStatsView(pool) {
     };
   });
 
-  // SVG 6角形レーダーチャート生成
   const cx = 170, cy = 148, maxR = 84;
   const angles = stats.map((_, i) => (-90 + i * 60) * Math.PI / 180);
   const pt = (r, idx) => [
@@ -521,31 +528,25 @@ function renderStatsView(pool) {
     (cy + r * Math.sin(angles[idx])).toFixed(1)
   ];
 
-  // 20%刻みの6角形グリッド線
   const gridPolygons = [0.2, 0.4, 0.6, 0.8, 1.0].map(level => {
     const pts = angles.map((_, i) => pt(maxR * level, i).join(",")).join(" ");
     const stroke = level === 1.0 ? "#94a3b8" : "#e2e8f0";
     return `<polygon points="${pts}" fill="none" stroke="${stroke}" stroke-width="1"/>`;
   }).join("");
 
-  // 中心からの6本の軸線
   const axisLines = angles.map((_, i) => {
     const [x, y] = pt(maxR, i);
     return `<line x1="${cx}" y1="${cy}" x2="${x}" y2="${y}" stroke="#e2e8f0" stroke-width="1"/>`;
   }).join("");
 
-  // 演習率ポリゴン（外側・薄青）
   const attemptPts = stats.map((s, i) => pt(maxR * s.attemptRate, i).join(",")).join(" ");
-  // 定着率ポリゴン（内側・濃青）
   const masteryPts = stats.map((s, i) => pt(maxR * s.masteryRate, i).join(",")).join(" ");
 
-  // 頂点ドット
   const dots = stats.map((s, i) => {
     const [x, y] = pt(maxR * s.masteryRate, i);
     return `<circle cx="${x}" cy="${y}" r="3.5" fill="#0077c2"/>`;
   }).join("");
 
-  // 6頂点のジャンル名＆パーセントラベル
   const labels = stats.map((s, i) => {
     const labelR = maxR + 16;
     const [x, y] = pt(labelR, i);
@@ -563,7 +564,7 @@ function renderStatsView(pool) {
     `;
   }).join("");
 
-  document.getElementById("radarChartBox").innerHTML = `
+  chartBox.innerHTML = `
     <svg viewBox="0 0 340 296" role="img" aria-label="ジャンル別6角形レーダーチャート">
       ${gridPolygons}
       ${axisLines}
@@ -574,8 +575,6 @@ function renderStatsView(pool) {
     </svg>
   `;
 
-  // ジャンル別詳細リスト
-  const detailEl = document.getElementById("statsDetailList");
   detailEl.innerHTML = "";
   stats.forEach(s => {
     const pct = Math.round(s.masteryRate * 100);
@@ -598,21 +597,19 @@ function renderStatsView(pool) {
   });
 }
 
-document.getElementById("tabPracticeBtn").addEventListener("click", () => {
-  document.getElementById("tabPracticeBtn").classList.add("active");
-  document.getElementById("tabStatsBtn").classList.remove("active");
-  document.getElementById("practiceTabContent").classList.remove("hidden");
-  document.getElementById("statsTabContent").classList.add("hidden");
+on("tabPracticeBtn", "click", () => {
+  document.getElementById("tabPracticeBtn")?.classList.add("active");
+  document.getElementById("tabStatsBtn")?.classList.remove("active");
+  document.getElementById("practiceTabContent")?.classList.remove("hidden");
+  document.getElementById("statsTabContent")?.classList.add("hidden");
 });
 
-document.getElementById("tabStatsBtn").addEventListener("click", () => {
-  document.getElementById("tabStatsBtn").classList.add("active");
-  document.getElementById("tabPracticeBtn").classList.remove("active");
-  document.getElementById("statsTabContent").classList.remove("hidden");
-  document.getElementById("practiceTabContent").classList.add("hidden");
+on("tabStatsBtn", "click", () => {
+  document.getElementById("tabStatsBtn")?.classList.add("active");
+  document.getElementById("tabPracticeBtn")?.classList.remove("active");
+  document.getElementById("statsTabContent")?.classList.remove("hidden");
+  document.getElementById("practiceTabContent")?.classList.add("hidden");
 });
-// ===== キーワード検索機能（1,000問対応） =====
-let currentSearchHits = [];
 
 function searchQuestions(pool, rawQuery) {
   const keywords = rawQuery.trim().toLowerCase().split(/[\s\u3000]+/).filter(Boolean);
@@ -635,18 +632,18 @@ function handleSearchInput() {
   const clearBtn = document.getElementById("clearSearchBtn");
   const normalArea = document.getElementById("normalPracticeArea");
   const resultsArea = document.getElementById("searchResultsArea");
-  if (!inputEl) return;
+  if (!inputEl || !normalArea || !resultsArea) return;
 
   const query = inputEl.value;
   if (!query.trim()) {
-    clearBtn.classList.add("hidden");
+    clearBtn?.classList.add("hidden");
     normalArea.classList.remove("hidden");
     resultsArea.classList.add("hidden");
     currentSearchHits = [];
     return;
   }
 
-  clearBtn.classList.remove("hidden");
+  clearBtn?.classList.remove("hidden");
   normalArea.classList.add("hidden");
   resultsArea.classList.remove("hidden");
 
@@ -658,7 +655,7 @@ function handleSearchInput() {
   const listEl = document.getElementById("searchResultList");
 
   countText.textContent = `検索結果：${currentSearchHits.length}件`;
-  startAllBtn.classList.toggle("hidden", currentSearchHits.length === 0);
+  startAllBtn?.classList.toggle("hidden", currentSearchHits.length === 0);
   listEl.innerHTML = "";
 
   if (currentSearchHits.length === 0) {
@@ -704,17 +701,17 @@ function handleSearchInput() {
   listEl.appendChild(frag);
 }
 
-document.getElementById("searchInput").addEventListener("input", handleSearchInput);
-
-document.getElementById("clearSearchBtn").addEventListener("click", () => {
+on("searchInput", "input", handleSearchInput);
+on("clearSearchBtn", "click", () => {
   const inputEl = document.getElementById("searchInput");
+  if (!inputEl) return;
   inputEl.value = "";
   handleSearchInput();
   inputEl.focus();
 });
-
-document.getElementById("startSearchQuizBtn").addEventListener("click", () => {
-  const query = document.getElementById("searchInput").value.trim();
+on("startSearchQuizBtn", "click", () => {
+  const query = document.getElementById("searchInput")?.value.trim() || "";
   startQuiz(currentSearchHits, `検索「${query}」`);
 });
+
 loadAllQuestions();
