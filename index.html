@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>美術検定 QB演習</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="apple-touch-icon" href="./apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+
+<header>
+  <button id="backHomeBtn" class="hdr-btn hidden">← ホーム</button>
+  <h1 id="headerTitle">美術検定 QB演習</h1>
+  <span id="headerProgress" style="font-size:13px;font-weight:700;"></span>
+</header>
+
+<main id="homeView" class="container">
+  <div id="loadingBox" class="card loading-box">問題データを読み込み中...</div>
+  <div id="errorBox" class="alert-box hidden"></div>
+
+  <div id="dashboardContent" class="hidden">
+    <div id="gradeFilter" class="grade-filter">
+      <button class="grade-pill active" data-grade="ALL">すべての級</button>
+      <button class="grade-pill" data-grade="4級">4級</button>
+      <button class="grade-pill" data-grade="3級">3級</button>
+      <button class="grade-pill" data-grade="2級">2級</button>
+      <button class="grade-pill" data-grade="1級">1級</button>
+    </div>
+
+    <div class="card">
+      <div class="stat-title">
+        <span>全体の演習状況</span>
+        <span id="overallRate">0% 完了</span>
+      </div>
+      <div id="overallBar" class="progress-bar"></div>
+      <div id="overallLegend" class="legend"></div>
+
+      <div class="quick-grid">
+        <button class="quick-btn" id="startUnseenBtn">未演習を解く<small id="cntUnseen">0問</small></button>
+        <button class="quick-btn" id="startReviewBtn">△・×を復習<small id="cntReview">0問</small></button>
+        <button class="quick-btn" id="startRandomBtn">ランダム演習<small id="cntRandom">最大20問</small></button>
+      </div>
+    </div>
+
+    <div class="section-heading">分野別演習（美術検定 出題範囲）</div>
+    <div id="categoryList"></div>
+
+    <div class="card" style="font-size:12px;color:var(--muted);">
+      問題解説および参照概要は、<strong>ウィキペディア日本語版</strong>（<a href="https://creativecommons.org/licenses/by-sa/4.0/deed.ja" target="_blank" rel="noopener noreferrer">CC BY-SA 4.0</a>）を出典としています。
+      <div class="backup-row">
+        <button id="exportBtn" class="sub-action">学習履歴をコピー（バックアップ）</button>
+        <button id="importBtn" class="sub-action">履歴を貼り付けて復元</button>
+      </div>
+      <button id="resetProgressBtn" class="reset-link">学習履歴をすべてリセット</button>
+    </div>
+  </div>
+</main>
+
+<main id="quizView" class="container hidden">
+  <div class="card">
+    <div class="q-meta">
+      <div class="badges">
+        <span id="qId" class="q-id"></span>
+        <span id="qGrade" class="badge badge-grade"></span>
+        <span id="qCategory" class="badge"></span>
+      </div>
+      <span id="qStatusPill" class="status-pill">未演習</span>
+    </div>
+
+    <p id="qText" class="q-text"></p>
+    <div id="choicesContainer"></div>
+
+    <button id="checkBtn" class="primary-action" disabled>解答を確認する</button>
+  </div>
+
+  <div id="explanationCard" class="card hidden">
+    <div id="resultBanner" class="result-banner"></div>
+
+    <div class="eval-box">
+      <div class="eval-label">理解度を記録（QBステータス）</div>
+      <div class="eval-grid">
+        <button class="eval-btn" data-status="perfect">◎<small>カンペキ</small></button>
+        <button class="eval-btn" data-status="correct">○<small>正解</small></button>
+        <button class="eval-btn" data-status="review">△<small>要復習</small></button>
+        <button class="eval-btn" data-status="wrong">×<small>不正解</small></button>
+      </div>
+    </div>
+
+    <div class="exp-heading">選択肢の解説</div>
+    <ul id="expList" class="exp-list"></ul>
+
+    <div class="exp-heading">情報ソース（Wikipedia日本語版）</div>
+    <div class="wiki-box">
+      <div class="wiki-flex">
+        <img id="wikiThumb" class="wiki-thumb hidden" alt="">
+        <div style="flex:1;">
+          <p id="wikiExtract" class="wiki-extract">Wikipediaから概要を読み込み中...</p>
+          <a id="wikiLink" class="wiki-link" href="#" target="_blank" rel="noopener noreferrer">Wikipediaで記事全文を読む →</a>
+        </div>
+      </div>
+      <div class="wiki-credit">出典：ウィキペディア日本語版（CC BY-SA 4.0）</div>
+    </div>
+
+    <div class="exp-heading">マイノート（自動保存）</div>
+    <textarea id="noteInput" class="note-area" placeholder="覚え方や関連作品をメモできます..."></textarea>
+  </div>
+</main>
+
+<div id="bottomNav" class="bottom-nav hidden">
+  <button id="prevBtn" class="nav-btn">← 前へ</button>
+  <button id="listBtn" class="nav-btn">問題一覧</button>
+  <button id="nextBtn" class="nav-btn next">次へ →</button>
+</div>
+
+<div id="listModal" class="modal-backdrop hidden">
+  <div class="modal-sheet">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+      <strong id="modalTitle">演習リスト</strong>
+      <button id="closeModalBtn" class="hdr-btn" style="background:var(--border);color:var(--text);">閉じる</button>
+    </div>
+    <div id="modalListBody"></div>
+  </div>
+</div>
+
+<script src="./app.js"></script>
+</body>
+</html>
