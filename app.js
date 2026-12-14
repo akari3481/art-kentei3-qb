@@ -16,7 +16,9 @@ const SHORT_NAMES = {
   practice: "実践問題"
 };
 
+const REPO_ISSUES_URL = "https://github.com/akari3481/art-kentei3-qb/issues/new";
 const STORAGE_KEY = "art_qb_progress_v1";
+const HIDDEN_STATE_KEY = "art_qb_hidden_v1";
 const LETTERS = ["a", "b", "c", "d"];
 const STATUS_META = {
   perfect: { symbol: "◎", label: "◎ カンペキ", color: "var(--perfect)" },
@@ -29,6 +31,7 @@ const STATUS_META = {
 let ALL_QUESTIONS = [];
 let selectedGrade = "ALL";
 let store = loadStore();
+let { hiddenIds, hiddenImageIds } = loadHiddenState();
 let activeList = [];
 let currentIndex = 0;
 let selectedChoice = null;
@@ -50,11 +53,55 @@ function loadStore() {
 function saveStore() {
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(store)); } catch {}
 }
+
+function loadHiddenState() {
+  try {
+    const raw = localStorage.getItem(HIDDEN_STATE_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return {
+      hiddenIds: new Set(Array.isArray(parsed.questions) ? parsed.questions : []),
+      hiddenImageIds: new Set(Array.isArray(parsed.images) ? parsed.images : [])
+    };
+  } catch {
+    return { hiddenIds: new Set(), hiddenImageIds: new Set() };
+  }
+}
+function saveHiddenState() {
+  try {
+    localStorage.setItem(HIDDEN_STATE_KEY, JSON.stringify({
+      questions: [...hiddenIds],
+      images: [...hiddenImageIds]
+    }));
+  } catch {}
+}
+
+function openGitHubReport(q, reason) {
+  const payload = {
+    id: q.id,
+    category: q.category,
+    wikiTitle: q.wikiTitle || "",
+    question: q.question,
+    imageUrl: q.imageUrl || "",
+    reason: reason
+  };
+  const title = encodeURIComponent(`[REPORT] ${q.id} (${q.wikiTitle || "無題"})`);
+  const body = encodeURIComponent(
+    `### 不備報告\n` +
+    `- **問題ID**: ${payload.id}\n` +
+    `- **カテゴリ**: ${payload.category}\n` +
+    `- **記事タイトル**: ${payload.wikiTitle}\n` +
+    `- **報告理由**: ${payload.reason}\n\n` +
+    "```json\n" + JSON.stringify(payload, null, 2) + "\n```"
+  );
+  window.open(`${REPO_ISSUES_URL}?title=${title}&body=${body}`, "_blank", "noopener,noreferrer");
+}
+
 function getStatus(qId) { return store.status[qId] || "unseen"; }
 
 function getFilteredQuestions() {
-  if (selectedGrade === "ALL") return ALL_QUESTIONS;
-  return ALL_QUESTIONS.filter(q => q.grade === selectedGrade);
+  const visible = ALL_QUESTIONS.filter(q => !hiddenIds.has(q.id));
+  if (selectedGrade === "ALL") return visible;
+  return visible.filter(q => q.grade === selectedGrade);
 }
 
 async function loadAllQuestions() {
@@ -129,7 +176,20 @@ function renderHome() {
   document.getElementById("bottomNav")?.classList.add("hidden");
   document.getElementById("backHomeBtn")?.classList.add("hidden");
   document.getElementById("headerTitle").textContent = "美術検定 QB演習";
-  document.getElementById("headerProgress").textContent = `${ALL_QUESTIONS.length}問収録`;
+
+  const visibleCount = ALL_QUESTIONS.filter(q => !hiddenIds.has(q.id)).length;
+  document.getElementById("headerProgress").textContent = `${visibleCount}問収録`;
+
+  const totalHidden = hiddenIds.size + hiddenImageIds.size;
+  const restoreBtn = document.getElementById("restoreHiddenBtn");
+  if (restoreBtn) {
+    if (totalHidden > 0) {
+      restoreBtn.textContent = `非表示を解除（${totalHidden}件）`;
+      restoreBtn.classList.remove("hidden");
+    } else {
+      restoreBtn.classList.add("hidden");
+    }
+  }
 
   const pool = getFilteredQuestions();
   const total = pool.length;
@@ -211,12 +271,51 @@ on("wikiThumb", "click", () => {
   if (src) openLightbox(src);
 });
 
+on("reportImageBtn", "click", (e) => {
+  e.stopPropagation();
+  const q = activeList[currentIndex];
+  if (!q) return;
+  if (!confirm(`問題 [${q.id}] の画像不備をGitHubへ報告し、この画像の表示をオフにしますか？`)) return;
+  hiddenImageIds.add(q.id);
+  saveHiddenState();
+  document.getElementById("qFigureBox")?.classList.add("hidden");
+  document.getElementById("qVisualBadge")?.classList.add("hidden");
+  openGitHubReport(q, "画像が作品・建物と無関係");
+});
+
+on("reportQuizBtn", "click", () => {
+  const q = activeList[currentIndex];
+  if (!q) return;
+  const reason = document.getElementById("reportReasonSelect")?.value || "問題文・選択肢・解説の内容不備";
+  hiddenIds.add(q.id);
+  saveHiddenState();
+  openGitHubReport(q, reason);
+
+  activeList.splice(currentIndex, 1);
+  if (activeList.length === 0) {
+    renderHome();
+  } else {
+    if (currentIndex >= activeList.length) currentIndex = activeList.length - 1;
+    renderQuestion();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+});
+
+on("restoreHiddenBtn", "click", () => {
+  if (confirm("非表示にした問題と画像をすべて再表示しますか？")) {
+    hiddenIds.clear();
+    hiddenImageIds.clear();
+    saveHiddenState();
+    renderHome();
+  }
+});
+
 function startQuiz(list, title, initialIndex = 0) {
   if (!list.length) {
     alert("該当する問題がありません。");
     return;
   }
-  activeList = list;
+  activeList = [...list];
   currentIndex = initialIndex;
   document.getElementById("homeView")?.classList.add("hidden");
   document.getElementById("quizView")?.classList.remove("hidden");
@@ -245,7 +344,8 @@ function renderQuestion() {
   const figBox = document.getElementById("qFigureBox");
   const figImg = document.getElementById("qFigureImg");
   const visualBadge = document.getElementById("qVisualBadge");
-  if (q.imageUrl && figBox && figImg) {
+  const showImage = Boolean(q.imageUrl && !hiddenImageIds.has(q.id));
+  if (showImage && figBox && figImg) {
     figImg.onerror = () => {
       figBox.classList.add("hidden");
       visualBadge?.classList.add("hidden");
@@ -352,6 +452,9 @@ on("checkBtn", "click", () => {
   });
 
   document.getElementById("noteInput").value = store.notes[q.id] || "";
+  const reasonSelect = document.getElementById("reportReasonSelect");
+  if (reasonSelect) reasonSelect.selectedIndex = 0;
+
   document.getElementById("explanationCard")?.classList.remove("hidden");
   loadWikiInfo(q.wikiTitle);
 });
@@ -472,7 +575,7 @@ on("listBtn", "click", () => {
     const m = STATUS_META[getStatus(q.id)];
     const row = document.createElement("div");
     row.className = `modal-item ${idx === currentIndex ? "current" : ""}`;
-    const imgMark = q.imageUrl ? " [図版]" : "";
+    const imgMark = (q.imageUrl && !hiddenImageIds.has(q.id)) ? " [図版]" : "";
     row.innerHTML = `<span>${idx + 1}. [${q.id}]${imgMark} ${q.question.slice(0, 20)}...</span><span style="font-weight:700;color:${m.color}">${m.symbol}</span>`;
     row.addEventListener("click", () => {
       currentIndex = idx;
@@ -716,7 +819,7 @@ function handleSearchInput() {
     const st = STATUS_META[getStatus(q.id)] || STATUS_META.unseen;
     const item = document.createElement("div");
     item.className = "search-item";
-    const visualTag = q.imageUrl ? `<span class="badge badge-visual">図版</span>` : "";
+    const visualTag = (q.imageUrl && !hiddenImageIds.has(q.id)) ? `<span class="badge badge-visual">図版</span>` : "";
     item.innerHTML = `
       <div class="search-item-top">
         <div class="badges">
